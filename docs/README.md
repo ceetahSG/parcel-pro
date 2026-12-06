@@ -51,11 +51,12 @@ Audited on **2026-12-06**. The approved architecture is unchanged; this is what 
 | `docs/` | This planning set. |
 
 - The API currently exposes `GET /health`, `GET /health/ready`, `GET /api/v1/public/branches` and `GET /api/v1/public/branches/:branchCode`.
+- The public branch list is not yet paginated or filterable, and cannot filter by active status because the `status` field is a Phase 1 addition. The endpoint catalogue in [api-design.md](./api-design.md) describes the target contract.
 - Branch creation is intentionally not routed until admin authentication and RBAC exist (Phase 1). The existing create service/controller are kept for that phase.
 - The API has no test runner or ESLint configuration yet; the web app has ESLint. Adding the API test harness and lint setup is a Phase 1 task. Note that the installed TypeScript 7 is newer than the version currently supported by `typescript-eslint`, so the API lint setup needs a compatible toolchain.
 - `api/.env` holds local credentials and is git-ignored; use `api/.env.example` as the template. Never commit secrets.
 - The frontend folder is `client/` (not `web/`).
-- The project root is not a git repository yet; `client/` contains its own create-next-app history. Consolidate into one repository before team development.
+- The project is now a single git repository at the root (`main`). The previous `client/.git` history was consolidated externally during the audit; keep one repository at the root and do not re-initialise a separate client repo.
 
 ## Approval gate
 
