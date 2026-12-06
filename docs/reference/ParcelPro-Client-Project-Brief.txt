@@ -1,0 +1,403 @@
+ParcelPro
+Client Project Brief
+
+ Client                            Bangla Express Courier Ltd. (fictional client, for training purposes)
+ Project                           ParcelPro — Online Courier Management Platform
+ Document type                     Client brief (business requirements)
+ Version                           1.0 · December 2026
+ Prepared by                       Managing Director, Bangla Express Courier Ltd.
+ Addressed to                      The development team
+
+
+
+
+1. Introduction
+This brief describes what our business needs from a new web application called ParcelPro. It
+explains who will use the system, what each person must be able to do, and the rules our
+business follows. It deliberately does not prescribe the technical solution. We expect your team
+to study this brief, ask questions, and propose the design, database structure, parcel flow and
+security approach before development begins.
+
+
+2. About Our Business
+Bangla Express Courier Ltd. delivers documents and small-to-medium parcels across
+Bangladesh through a network of branches in different districts. Customers either drop parcels at
+a branch or arrange pick-up, and the parcel is moved between branches until it reaches the
+receiver.
+Indicative figures (estimates, to be confirmed with you):
+   •​ Around 10 active branches today, planned to grow to 25 or more within two years.
+   •​ Roughly 300 to 500 parcels handled per day across the network.
+   •​ About 60% of parcels are Cash on Delivery (COD).
+
+
+3. Current Situation and Problems
+   •​ Bookings, branch transfers and COD records are kept manually in registers and
+      spreadsheets.
+   •​ Customers must phone us for every status update, which overloads our branch staff.
+   •​ Management has no live view of how many parcels are moving, delivered or failed.
+   •​ COD cash collected by branches is reconciled late, and mistakes are hard to trace.
+
+
+
+Fictional client brief prepared for training purposesPage 1 of 8
+                           ParcelPro — Client Project Brief
+
+
+   •​ Nobody can easily see which branch last handled a parcel.
+   •​ Customers cannot pay online, and have no record of past bookings or payments.
+
+
+4. Project Goals
+ Goal                                        How we will measure success
+
+ Reduce status-enquiry phone                 At least 60% fewer calls within 3 months of launch
+ calls
+ Move bookings online                        At least 40% of bookings made online within 6 months
+ Accurate COD accounting                     Every COD amount recorded against its parcel at delivery, visible
+                                             to management the same day
+ Live management visibility                  Management can see parcel, branch and payment numbers at
+                                             any time without asking branches
+ Transparent tracking                        Any person with a Tracking ID can see where a parcel is, without
+                                             calling us
+
+
+
+
+5. Who Will Use the System
+ User                  Who they are                                What they should be able to do
+
+ Visitor               Anyone on the website, no                   See our coverage and branches, calculate a
+                       account                                     delivery fee, track a parcel
+ Customer              Individual or small business                Register, book and pay for parcels, follow their
+                       sending parcels                             parcels, manage their profile
+ Branch                Our staff at a branch                       Handle parcels at their own branch only
+ operator
+ Admin                 Me and the management                       See the whole business, manage branches, staff,
+                       team                                        users, parcels and payments
+
+
+
+
+6. What We Need
+Priorities: Must = needed for launch; Should = important, can follow if time is short.
+
+6.1 Public Website
+ Need                        Description                                                                   Priority
+
+ Landing page                Clear introduction to the service, our coverage across                           Must
+                             Bangladesh and our active drop-off branches, with a quick
+                             Tracking ID search box
+ Branch locations            Active branches shown on a map of Bangladesh, searchable                        Should
+                             by name, code, area or district
+ Fee calculator              Customers enter origin, destination and weight and see the                       Must
+                             delivery cost before booking
+ Public tracking             A page showing where a parcel is now and its delivery timeline                   Must
+
+
+
+
+Fictional client brief prepared for training purposesPage 2 of 8
+                           ParcelPro — Client Project Brief
+
+
+
+ Need                        Description                                                           Priority
+
+ Password                    Customers can reset a forgotten password                                 Must
+ recovery
+
+
+
+6.2 Customers
+ Need                        Description                                                           Priority
+
+ Sign up and log in          Email and password, and Google login                                     Must
+ Profile                     Update name, phone number and profile picture                            Must
+ Book a parcel               Choose drop-off and destination branches; enter sender and               Must
+                             receiver details, parcel weight and description; choose Prepaid
+                             or COD; see the cost before confirming
+ My parcels                  View all their parcels, search and filter them, open the full            Must
+                             tracking timeline
+ Pay online                  Pay for prepaid bookings online, including completing a                  Must
+                             payment they left unfinished
+ Cancel booking              Cancel a booking that has not yet been received at our branch            Must
+ Payment history             See their payments and any pending prepaid bookings                     Should
+
+
+
+6.3 Branch Operators
+ Need                        Description                                                           Priority
+
+ Secure login                Staff log in with accounts created by Admin; no public staff             Must
+                             signup
+ Branch dashboard            Summary of parcels received, ready to send, arriving, out for            Must
+                             delivery, delivered, failed, and COD collected
+ Branch parcel list          See only parcels connected to their branch, with simple views            Must
+                             such as at the branch now, incoming, booked here, and
+                             destined here
+ Handle parcels              Receive at origin, send to destination, receive incoming, mark           Must
+                             out for delivery, confirm delivery or record a failed delivery with
+                             a reason, and retry after failure
+ Collect COD                 When delivering a COD parcel, record the cash collected                  Must
+
+
+
+6.4 Admin
+ Need                        Description                                                           Priority
+
+ Main dashboard              Totals for customers, operators, branches, parcels, parcels in           Must
+                             transit, delivered, failed deliveries, prepaid revenue, pending
+                             prepaid, and COD collected
+ Branch                      Add, edit, and switch branches between active and inactive               Must
+ management
+ Operator                    Create operator accounts, assign each to one branch, change              Must
+ management                  the branch, suspend or reactivate
+
+
+
+
+Fictional client brief prepared for training purposesPage 3 of 8
+                           ParcelPro — Client Project Brief
+
+
+
+ Need                        Description                                                       Priority
+
+ User management             Search users, filter by role and status, suspend, deactivate or      Must
+                             reactivate
+ Parcel oversight            See and inspect all parcels in the system, and cancel a parcel       Must
+                             where our rules allow
+ Payment                     See all online payments and all COD amounts collected on             Must
+ monitoring                  delivered parcels
+
+
+
+
+7. Business Rules
+
+7.1 Delivery Charges
+ Case                                                                       Charge
+
+ Parcel sent from and to Dhaka, up to 1 kg                                  ৳60
+ Any other parcel (outside Dhaka on either end), up to 1 kg                 ৳120
+ Each extra kg above 1 kg                                                   +৳20
+
+
+A partial kilogram is charged as a full kilogram. Example: a 2.5 kg parcel outside Dhaka costs
+৳120 + (2 × ৳20) = ৳160.
+
+7.2 Payment Options
+   •​ Prepaid: the customer pays the delivery charge online at booking.
+   •​ Cash on Delivery: the receiver pays in cash at delivery. The amount collected is the
+      delivery charge plus any product amount we collect on the sender’s behalf.
+   •​ A COD delivery cannot be completed unless the collected cash is recorded and is not less
+      than what is due.
+
+7.3 Cancellation
+   •​ A customer may cancel only before the parcel has been received at our branch.
+   •​ After that, only Admin may cancel, and only while the rules allow.
+   •​ A cancelled or delivered parcel can never be changed again.
+
+7.4 Accounts and Access
+   •​ Only customers can register publicly. Operators and Admins are never created through
+      public signup.
+   •​ Each operator belongs to exactly one branch and sees only that branch’s parcels.
+   •​ When Admin suspends or deactivates someone, the change must take effect immediately,
+      even if the person is currently logged in.
+   •​ A person must never be able to see or change another person’s data, or reach another
+      role’s pages, by changing a web address.
+
+7.5 Branches
+   •​ Only active branches can be chosen for new bookings or for assigning operators.
+
+
+
+
+Fictional client brief prepared for training purposesPage 4 of 8
+                           ParcelPro — Client Project Brief
+
+
+   •​ Every branch has a unique code.
+
+7.6 Delivery Failures
+   •​ A failed delivery must always have a reason (for example, recipient unavailable, wrong
+      address, recipient refused, phone unreachable, other).
+   •​ A failed parcel stays at the destination branch and can be attempted again.
+
+7.7 Privacy
+Public tracking may show the Tracking ID, current status, booking and estimated delivery dates,
+origin and destination area, current branch, and the history of movements. It must never show
+customer phone numbers, email addresses, street addresses, staff identities or payment details.
+
+
+8. The Parcel Journey (Business View)
+  1.​ The customer books the parcel online and receives a unique Tracking ID.
+  2.​ The customer drops the parcel at the origin branch (or it is otherwise handed over).
+  3.​ The origin branch receives and scans the parcel.
+  4.​ The origin branch sends it to the destination branch.
+  5.​ The destination branch receives it.
+  6.​ The destination branch sends it out for delivery.
+  7.​ The parcel is either delivered to the receiver (with COD collected where applicable), or the
+      attempt fails and is retried later.
+  8.​ At any point before step 3, the customer may cancel.
+If the origin and destination branch are the same, the parcel does not travel between branches
+and goes straight from step 3 to step 6.
+Every movement must be recorded with the date, time, place and who did it. These records must
+never be edited or deleted.
+
+
+9. Online Payment Requirements
+   •​ We will use SSLCommerz as the payment gateway (sandbox for development, live later).
+   •​ If a customer closes the payment page or the payment fails, the booking must remain and
+      the customer must be able to pay again later without booking twice.
+   •​ A parcel that is already paid must not be charged again.
+   •​ A payment counts as paid only after it has been confirmed with the gateway, not merely
+      because the customer returned to our site.
+   •​ Our system must not be fooled by altered or repeated payment notifications.
+   •​ Management must be able to see every online payment and its outcome.
+
+
+10. Quality Expectations
+ Area                        Expectation
+
+ Security                    Staff and customer data must be protected; secrets and payment credentials
+                             must never be visible to users; every action must be checked for permission
+                             on the server
+
+
+
+Fictional client brief prepared for training purposesPage 5 of 8
+                           ParcelPro — Client Project Brief
+
+
+
+ Area                        Expectation
+
+ Privacy                     As described in section 7.7
+ Usability                   Simple enough for branch staff with basic computer skills; works well on
+                             mobile phones, as many customers will use phones
+ Performance                 Public tracking and the fee calculator respond within about 3 seconds on a
+                             typical mobile connection
+ Reliability                 No duplicate parcels, tracking numbers or payments, even if several people
+                             use the system at the same moment
+ Traceability                Full history of every parcel’s movements and every payment
+ Growth                      Must continue to work as we grow to more branches and more daily parcels
+ Language                    English for launch; Bangla may follow later
+ Hosting                     Online, accessible from anywhere in Bangladesh, with regular data backups
+
+
+
+
+11. Out of Scope for This Phase
+   •​ Native mobile apps
+   •​ SMS and email notifications for parcel updates
+   •​ Rider apps and live GPS tracking
+   •​ Bulk or spreadsheet booking
+   •​ Automated refunds and invoicing
+   •​ Integrations with other courier or e-commerce systems
+   •​ Delivery route optimisation
+
+
+12. Example Scenarios
+  1.​ Online prepaid booking: Nadia books a 2 kg parcel from Dhaka to Sylhet, pays online
+      and receives a Tracking ID. Her payment window closes before finishing; she returns later
+      and completes it.
+  2.​ COD delivery: A parcel arrives at the Chattogram branch. The operator sends it out for
+      delivery, the receiver pays the due cash, and the operator confirms delivery with the
+      amount collected.
+  3.​ Failed delivery: The receiver’s phone is unreachable. The operator records the failure with
+      a reason and tries again the next day.
+  4.​ Wrong branch: An operator in Rajshahi tries to update a parcel that has nothing to do with
+      their branch. The system refuses.
+  5.​ Staff leaves: Admin suspends an operator who has left; the operator is locked out
+      immediately, even if still logged in.
+
+
+13. Assumptions and Constraints
+   •​ Phase 1 is a responsive website, not a mobile app.
+   •​ Branch locations use Bangladesh’s 8 divisions and 64 districts.
+   •​ The first Admin account will be set up by the development team with our approval.
+
+
+Fictional client brief prepared for training purposesPage 6 of 8
+                           ParcelPro — Client Project Brief
+
+
+   •​ Pricing rules are those in section 7.1; we may change them in future, so they should be
+      easy to update.
+   •​ Estimates in section 2 are indicative and should be confirmed with us.
+
+
+14. What We Expect From You Before Development Starts
+Please send us a short plan and meet us to review it. It should include:
+  1.​ Your understanding of this brief, and any questions or points you think are missing.
+  2.​ A proposed set of screens or wireframes for each user type.
+  3.​ The proposed technical approach and why you chose it.
+  4.​ The database structure, showing what information is stored and how it connects.
+  5.​ The parcel flow: every stage, who can move a parcel between stages, and what is
+      checked at each step.
+  6.​ The security approach: logins, permissions, protection of private data, and payment
+      safety.
+  7.​ A milestone plan with dates, risks and assumptions.
+Development should start only after we have reviewed and approved this plan.
+
+
+15. Deliverables
+   •​ A working, deployed web application covering all Must items.
+   •​ Demo data (branches, operators, an admin and a customer) so we can try every role.
+   •​ The source code with clear setup instructions.
+   •​ A short guide for Admin and branch operators.
+   •​ Evidence that the main flows and security rules have been tested.
+   •​ A walkthrough session with our team before go-live.
+
+
+16. Timeline and Budget
+ Item                                                              Date
+
+ Brief shared                                                      December 2026
+ Questions and plan due from developer                             To be agreed
+ Plan review meeting                                               To be agreed
+ First working demo                                                To be agreed
+ Final delivery                                                    To be agreed
+
+
+Budget will be discussed after we have reviewed your plan.
+
+
+
+
+Fictional client brief prepared for training purposesPage 7 of 8
+                           ParcelPro — Client Project Brief
+
+
+
+17. How We Will Decide the Project Is Done
+We will accept the project when we can demonstrate the following:
+  1.​ A new customer registers, books both a prepaid and a COD parcel, and the prepaid
+      payment completes through the gateway sandbox.
+  2.​ The parcel moves through every stage of the journey, handled by operators at the correct
+      branches.
+  3.​ A COD parcel is delivered with the cash amount recorded, and a failed delivery is recorded
+      and retried.
+  4.​ A visitor tracks the parcel publicly and sees no private information.
+  5.​ An operator cannot see or change another branch’s parcels, and a customer cannot reach
+      staff or admin pages.
+  6.​ A suspended user is blocked immediately.
+  7.​ Admin sees correct totals, all parcels and all payments.
+  8.​ The system is live online and works on a mobile phone.
+
+
+18. Contacts and Decisions
+ Role                                           Name                 Contact
+
+ Project owner (final decisions)                Managing Director    to be provided
+ Day-to-day contact                             Operations Manager   to be provided
+
+
+We will respond to questions within two working days.
+
+
+
+
+Fictional client brief prepared for training purposesPage 8 of 8
+

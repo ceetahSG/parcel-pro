@@ -1,0 +1,824 @@
+# ParcelPro — API Design
+
+**Base URL:** `/api/v1` (business API) · `/api/auth` (Better Auth)
+**Status:** Proposed for review
+**Related:** [System architecture](./system-architecture.md) · [Business workflows](./business-workflows.md) · [Security plan](./security-plan.md)
+
+---
+
+## 1. Conventions
+
+| Topic | Convention |
+|---|---|
+| Protocol | HTTPS only in shared environments |
+| Format | JSON request/response; UTF-8 |
+| Base path | `/api/v1` for business endpoints; `/api/auth/*` for Better Auth |
+| IDs | Strings in JSON (Mongo ObjectId or Better Auth ID) |
+| Dates | ISO 8601 UTC strings, e.g. `2026-12-05T10:15:30.000Z` |
+| Money | Integer **poisha**; `1 BDT = 100 poisha`; field names end in `Poisha` |
+| Weight | Integer **grams**; field names end in `Grams` |
+| Enums | Uppercase strings; documented below |
+| Pagination | `page` (1-based), `limit` (default 20, max 100); `meta` in response |
+| Sorting | `sort` allow-list per endpoint, e.g. `-createdAt` |
+| Filtering | Explicit query parameters; no raw Mongo operators |
+| Body limit | 1 MB for JSON; multipart limits set per upload endpoint |
+| Auth | First-party HttpOnly session cookie (Better Auth) |
+| CSRF | Same-origin deployment + `SameSite` cookie + Better Auth origin checks; add CSRF token if cross-origin |
+| Versioning | Additive changes within v1; breaking changes require v2 |
+| Request tracing | `X-Request-Id` accepted/generated; returned as `requestId` |
+
+### 1.1 Success envelope
+
+```json
+{
+  "success": true,
+  "data": {},
+  "meta": {
+    "page": 1,
+    "limit": 20,
+    "total": 42,
+    "totalPages": 3
+  },
+  "requestId": "req_01J..."
+}
+```
+
+`meta` appears only for collections. `data` may be `null` for actions with no payload.
+
+### 1.2 Error envelope
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "INVALID_STATE_TRANSITION",
+    "message": "This parcel cannot be dispatched from its current status.",
+    "details": [
+      { "field": "status", "message": "Expected RECEIVED_AT_ORIGIN" }
+    ]
+  },
+  "requestId": "req_01J..."
+}
+```
+
+- `message` is safe to show to a user.
+- `details` is optional and must not contain secrets or internal stack traces.
+- No endpoint returns a raw Mongoose error, gateway payload or stack trace.
+
+### 1.3 HTTP status usage
+
+| Status | Use |
+|---|---|
+| 200 | Successful read/action |
+| 201 | Resource created (booking, payment attempt, branch/operator) |
+| 204 | No content (avoid for JSON APIs; prefer 200 with `data: null`) |
+| 400 | Validation/business input error |
+| 401 | Not authenticated |
+| 403 | Authenticated but forbidden/inactive |
+| 404 | Not found or deliberately hidden by scope |
+| 409 | Conflict: duplicate, invalid state transition, amount mismatch, price change |
+| 422 | Reserved for semantic validation if the team prefers it; this plan uses 400/409 consistently |
+| 429 | Rate limited |
+| 500 | Unexpected server error |
+| 502 | Payment gateway/upstream failure |
+| 503 | Configuration/service unavailable |
+
+---
+
+## 2. Authentication endpoints (Better Auth)
+
+Better Auth owns these routes. Exact names can vary slightly by version; verify against the installed version and document the final paths.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/sign-up/email` | Public | Customer email/password sign-up |
+| POST | `/api/auth/sign-in/email` | Public | Email/password sign-in |
+| POST | `/api/auth/sign-in/social` | Public | Google sign-in |
+| GET | `/api/auth/callback/google` | Public | Google OAuth callback (library-managed) |
+| POST | `/api/auth/sign-out` | Session | Sign out and revoke current session |
+| POST | `/api/auth/forget-password` | Public | Request password reset email |
+| POST | `/api/auth/reset-password` | Public (token) | Set new password; revoke sessions |
+| POST | `/api/auth/verify-email` | Public (token) | Verify email if enabled |
+| GET | `/api/auth/get-session` | Session | Current session/user for the client |
+
+Rules:
+
+- Public sign-up always creates `CUSTOMER`. Role/status/branch fields are server-owned and must not be accepted from the client.
+- Auth endpoints are excluded from the `/api/v1` envelope; they return Better Auth's shapes. The web client uses the Better Auth client library.
+- Apply Better Auth's rate limiting to sign-in, sign-up and password reset.
+- Password reset responses are generic to prevent account enumeration.
+- Suspended/deactivated users are rejected by the application after session resolution, and their sessions are revoked on status change.
+
+---
+
+## 3. Endpoint catalogue
+
+### 3.1 System
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/health` | Public | Liveness; no sensitive data |
+| GET | `/health/ready` | Public (restricted) | DB connectivity/readiness; minimal detail |
+
+### 3.2 Public
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/public/branches` | Public | Active branches; search/filter by name, code, area, district, division; paginated |
+| GET | `/api/v1/public/branches/:branchCode` | Public | Active branch detail by code |
+| GET | `/api/v1/public/coverage` | Public | Division/district coverage summary and active branch count (optional, useful for landing page) |
+| POST | `/api/v1/public/fee-quotes` | Public | Calculate delivery fee by districts or branch IDs + weight |
+| GET | `/api/v1/public/track/:trackingId` | Public | Public tracking projection; rate-limited |
+
+### 3.3 Customer
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/me` | Customer | Own profile |
+| PATCH | `/api/v1/me` | Customer | Update name/phone/image URL (not role/status/email) |
+| POST | `/api/v1/me/avatar` | Customer | Upload/update profile picture (multipart or presigned flow) |
+| GET | `/api/v1/parcels` | Customer | Own parcels; filter by status/date/search; paginated |
+| POST | `/api/v1/parcels` | Customer | Book a parcel; requires `Idempotency-Key` |
+| GET | `/api/v1/parcels/:id` | Customer (owner) | Own parcel detail |
+| GET | `/api/v1/parcels/:id/tracking` | Customer (owner) | Own parcel timeline |
+| POST | `/api/v1/parcels/:id/cancel` | Customer (owner) | Cancel while `BOOKED` |
+| POST | `/api/v1/parcels/:id/payments` | Customer (owner) | Initiate/retry prepaid payment; requires `Idempotency-Key` |
+| GET | `/api/v1/parcels/:id/payments` | Customer (owner) | Payment attempts/collections for own parcel |
+| GET | `/api/v1/payments` | Customer | Own payment history; filter by status/kind/date; paginated |
+| GET | `/api/v1/payments/:id` | Customer (owner) | Own payment status/detail |
+| POST | `/api/v1/payments/:id/sync` | Customer (owner) | Ask server to re-check gateway status; rate-limited; never trusts client state |
+
+### 3.4 Operator
+
+All operator routes derive the branch from the session user; the client never supplies a scope branch.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/operator/dashboard` | Operator | Branch counts and COD collected |
+| GET | `/api/v1/operator/parcels` | Operator | Branch-scoped list; `view=at_branch\|incoming\|booked_here\|destined_here`; filters/pagination |
+| GET | `/api/v1/operator/parcels/:id` | Operator (branch) | Full operational detail, including receiver contact for delivery |
+| POST | `/api/v1/operator/parcels/:id/receive-origin` | Operator (origin) | `BOOKED → RECEIVED_AT_ORIGIN` |
+| POST | `/api/v1/operator/parcels/:id/dispatch` | Operator (origin/current) | `RECEIVED_AT_ORIGIN → IN_TRANSIT` |
+| POST | `/api/v1/operator/parcels/:id/receive-destination` | Operator (destination) | `IN_TRANSIT → RECEIVED_AT_DESTINATION` |
+| POST | `/api/v1/operator/parcels/:id/out-for-delivery` | Operator (destination/current) | `RECEIVED_AT_ORIGIN` (same branch) or `RECEIVED_AT_DESTINATION → OUT_FOR_DELIVERY` |
+| POST | `/api/v1/operator/parcels/:id/deliver` | Operator (destination) | `OUT_FOR_DELIVERY → DELIVERED`; COD amount required for COD |
+| POST | `/api/v1/operator/parcels/:id/fail` | Operator (destination) | `OUT_FOR_DELIVERY → DELIVERY_FAILED`; reason required |
+| POST | `/api/v1/operator/parcels/:id/retry` | Operator (destination) | `DELIVERY_FAILED → OUT_FOR_DELIVERY` |
+| GET | `/api/v1/operator/payments/cod` | Operator | Optional branch COD collection list/summary; useful for reconciliation |
+
+### 3.5 Admin
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/admin/dashboard` | Admin | Totals and breakdowns; optional `from`/`to` |
+| GET | `/api/v1/admin/branches` | Admin | All branches, including inactive |
+| POST | `/api/v1/admin/branches` | Admin | Create branch |
+| GET | `/api/v1/admin/branches/:id` | Admin | Branch detail |
+| PATCH | `/api/v1/admin/branches/:id` | Admin | Edit branch |
+| PATCH | `/api/v1/admin/branches/:id/status` | Admin | Activate/inactivate |
+| GET | `/api/v1/admin/operators` | Admin | List/filter operators |
+| POST | `/api/v1/admin/operators` | Admin | Create operator and assign one active branch |
+| PATCH | `/api/v1/admin/operators/:id` | Admin | Change branch and/or status |
+| GET | `/api/v1/admin/users` | Admin | Search/filter all users by role/status |
+| GET | `/api/v1/admin/users/:id` | Admin | User detail (safe fields) |
+| PATCH | `/api/v1/admin/users/:id/status` | Admin | Suspend/deactivate/reactivate |
+| GET | `/api/v1/admin/parcels` | Admin | All parcels; search/filter/paginate |
+| GET | `/api/v1/admin/parcels/:id` | Admin | Full parcel, timeline, payments |
+| POST | `/api/v1/admin/parcels/:id/cancel` | Admin | Cancel where allowed; reason required |
+| GET | `/api/v1/admin/payments` | Admin | All payments; filter kind/status/branch/date |
+| GET | `/api/v1/admin/payments/:id` | Admin | Payment detail and events summary |
+| PATCH | `/api/v1/admin/payments/:id/refund` | Admin | Optional: mark manual refund completed |
+| GET | `/api/v1/admin/pricing-rules` | Admin | View pricing rules |
+| POST | `/api/v1/admin/pricing-rules` | Admin (optional) | Create/activate a new version |
+| GET | `/api/v1/admin/audit-logs` | Admin (optional) | Sensitive action audit |
+
+### 3.6 Webhooks
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/webhooks/sslcommerz/ipn` | Gateway signature/validation | Server-to-server payment notification; idempotent |
+| GET | `/api/v1/payments/sslcommerz/return/:status` | Public redirect target | Optional API-side return handler; does not mark paid by itself |
+
+Webhook security is described in [security-plan.md](./security-plan.md). The IPN endpoint is public by necessity but verifies the gateway's authenticity server-side.
+
+---
+
+## 4. Authorization matrix
+
+| Endpoint group | Visitor | Customer | Operator | Admin | Scope rule |
+|---|---|---|---|---|---|
+| Public branches/fee/track | ✅ | ✅ | ✅ | ✅ | Active/public data only |
+| Auth sign-up/sign-in/reset | ✅ | — | — | — | Staff cannot self-provision |
+| `/me` | — | ✅ | ✅ | ✅ | Self only |
+| Booking (`POST /parcels`) | — | ✅ | — | — | Customer only |
+| Customer parcels/payments | — | ✅ | — | — | `customerId = session user` |
+| Operator dashboard/lists/actions | — | — | ✅ | — | Branch from user; action-specific status |
+| Admin dashboard/branches/operators/users | — | — | — | ✅ | System-wide |
+| Admin parcel oversight | — | — | — | ✅ | System-wide read; cancel rules |
+| Admin payments | — | — | — | ✅ | System-wide read; manual refund only |
+| Pricing rules | — | — | — | ✅ | System-wide; optional UI |
+| Audit logs | — | — | — | ✅ | System-wide; optional |
+
+**Important:** Admin is not an operator in Phase 1. Admin can inspect and cancel; normal parcel transitions require an operator at the relevant branch.
+
+---
+
+## 5. Detailed endpoint contracts
+
+### 5.1 Fee quote
+
+`POST /api/v1/public/fee-quotes`
+
+Request (districts — for the public calculator):
+
+```json
+{
+  "originDistrict": "Dhaka",
+  "destinationDistrict": "Sylhet",
+  "weightGrams": 2500
+}
+```
+
+Alternative (branch IDs — for a booking preview):
+
+```json
+{
+  "originBranchId": "65f1...",
+  "destinationBranchId": "65f2...",
+  "weightGrams": 2500
+}
+```
+
+Rules:
+
+- Provide either both districts or both branch IDs, not a mix.
+- Branches must exist; for a public quote by branch, only active branches are accepted.
+- `weightGrams` is a positive integer within the active rule's max.
+- Do not accept a client-supplied price.
+
+Response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "origin": { "district": "Dhaka" },
+    "destination": { "district": "Sylhet" },
+    "weightGrams": 2500,
+    "billableWeightKg": 3,
+    "isDhakaToDhaka": false,
+    "baseFeePoisha": 12000,
+    "extraKg": 2,
+    "extraKgFeePoisha": 2000,
+    "extraFeePoisha": 4000,
+    "deliveryFeePoisha": 16000,
+    "currency": "BDT",
+    "pricingRuleVersion": 1
+  },
+  "requestId": "req_..."
+}
+```
+
+### 5.2 Book a parcel
+
+`POST /api/v1/parcels`
+
+Headers:
+
+```
+Idempotency-Key: 7c9e2f4a-...
+```
+
+Request:
+
+```json
+{
+  "originBranchId": "65f1...",
+  "destinationBranchId": "65f2...",
+  "sender": {
+    "name": "Nadia Rahman",
+    "phone": "01712345678",
+    "addressLine": "House 12, Road 3, Motijheel",
+    "area": "Motijheel",
+    "district": "Dhaka",
+    "division": "Dhaka"
+  },
+  "receiver": {
+    "name": "Imran Ahmed",
+    "phone": "01812345678",
+    "addressLine": "House 5, Zindabazar",
+    "area": "Zindabazar",
+    "district": "Sylhet",
+    "division": "Sylhet"
+  },
+  "weightGrams": 2500,
+  "declaredValuePoisha": 500000,
+  "category": "DOCUMENT",
+  "description": "Documents",
+  "deliveryInstructions": "Call before delivery",
+  "paymentMethod": "COD",
+  "codProductAmountPoisha": 100000
+}
+```
+
+Rules:
+
+- `sender`/`receiver` phone normalised and validated; text trimmed, no HTML.
+- `description` 1–500 chars.
+- `weightGrams` > 0 and <= active rule max.
+- `category` optional; must be in the approved list when supplied (Q-41).
+- `declaredValuePoisha` optional; non-negative and within the approved cap (Q-44).
+- `deliveryInstructions` optional; max 500 chars; never public.
+- COD: `codProductAmountPoisha` required and >= 0.
+- Prepaid: `codProductAmountPoisha` must be 0/omitted.
+- Branches active.
+- Server recalculates the fee; client amount is not accepted.
+- Duplicate `Idempotency-Key` returns the original parcel (200/201) without creating a new one.
+
+Response `201`:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "65f3...",
+    "trackingId": "BEC-7K2M-9QX4-TP3N",
+    "status": "BOOKED",
+    "paymentMethod": "COD",
+    "paymentStatus": "UNPAID",
+    "deliveryFeePoisha": 16000,
+    "codProductAmountPoisha": 100000,
+    "totalDuePoisha": 116000,
+    "originBranch": {
+      "id": "65f1...",
+      "code": "DHK-01",
+      "name": "Motijheel Branch",
+      "area": "Motijheel",
+      "district": "Dhaka"
+    },
+    "destinationBranch": {
+      "id": "65f2...",
+      "code": "SYL-01",
+      "name": "Zindabazar Branch",
+      "area": "Zindabazar",
+      "district": "Sylhet"
+    },
+    "estimatedDeliveryDate": null,
+    "createdAt": "2026-12-05T10:15:30.000Z"
+  },
+  "requestId": "req_..."
+}
+```
+
+For prepaid, `paymentStatus` is `UNPAID` and the client initiates payment separately.
+
+### 5.3 Customer parcel list
+
+`GET /api/v1/parcels?status=IN_TRANSIT&search=BEC-&from=2026-12-01&to=2026-12-31&page=1&limit=20&sort=-createdAt`
+
+- Only the session customer's parcels.
+- `search` matches Tracking ID/receiver name/description using an allow-listed query.
+- Date filters are inclusive start, exclusive end (document precisely).
+- Sort allow-list: `createdAt`, `statusUpdatedAt`, `trackingId`.
+- Response includes summary rows, not full history.
+
+### 5.4 Customer parcel detail and timeline
+
+`GET /api/v1/parcels/:id`
+
+- Owner only.
+- Returns full parcel, fee breakdown, payment summary, branch summary.
+- Does not expose internal operator identities.
+
+`GET /api/v1/parcels/:id/tracking`
+
+- Owner only.
+- Returns ordered timeline with event/status/time/branch public info; no internal notes or `locationText`.
+
+### 5.5 Cancel booking
+
+`POST /api/v1/parcels/:id/cancel`
+
+Request:
+
+```json
+{ "reason": "Changed my mind" }
+```
+
+- Customer owner only; status must be `BOOKED`.
+- If paid, payment becomes `REFUND_PENDING`; parcel becomes `CANCELLED`.
+- Duplicate cancellation on an already cancelled parcel returns `409` (or idempotent success if the team prefers; document the choice). Recommended: `409 INVALID_STATE_TRANSITION`.
+- Response returns the cancelled parcel summary and payment status.
+
+### 5.6 Initiate prepaid payment
+
+`POST /api/v1/parcels/:id/payments`
+
+Headers:
+
+```
+Idempotency-Key: 0e1d...
+```
+
+Request: `{}` (amount is server-derived). Optionally `{ "provider": "SSLCOMMERZ" }` if more providers are added later.
+
+Rules:
+
+- Owner only.
+- Parcel `paymentMethod = PREPAID`.
+- Parcel not cancelled.
+- `paymentStatus` not `PAID`/`REFUND_*`.
+- Reuse a valid pending attempt or create a new one.
+- Server uses stored `deliveryFeePoisha`.
+
+Response `201`:
+
+```json
+{
+  "success": true,
+  "data": {
+    "paymentId": "65f4...",
+    "status": "PENDING",
+    "amountPoisha": 16000,
+    "currency": "BDT",
+    "gatewayUrl": "https://sandbox.sslcommerz.com/..."
+  },
+  "requestId": "req_..."
+}
+```
+
+On already paid:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "PAYMENT_ALREADY_COMPLETED",
+    "message": "This parcel has already been paid."
+  },
+  "requestId": "req_..."
+}
+```
+
+### 5.7 Payment status
+
+`GET /api/v1/payments/:id`
+
+- Owner (or Admin) only.
+- Returns safe fields: status, amount, currency, kind, method, paidAt, failureReason, refund status.
+- Never returns raw gateway payload, card data or secrets.
+- The frontend polls this endpoint after returning from the gateway; it does not trust return query parameters.
+
+`POST /api/v1/payments/:id/sync`
+
+- Owner only; rate-limited.
+- Server asks the gateway to validate the transaction and applies the same idempotent confirmation logic.
+- Useful when the IPN is delayed.
+- Does not accept a client-provided status or amount.
+
+### 5.8 Operator dashboard
+
+`GET /api/v1/operator/dashboard?from=2026-12-05&to=2026-12-06`
+
+```json
+{
+  "success": true,
+  "data": {
+    "branch": { "id": "65f1...", "code": "DHK-01", "name": "Motijheel Branch" },
+    "counts": {
+      "atBranchNow": 14,
+      "incoming": 3,
+      "readyToSend": 8,
+      "outForDelivery": 5,
+      "delivered": 120,
+      "failed": 2,
+      "codCollectedPoisha": 4560000
+    },
+    "period": { "from": "2026-12-05", "to": "2026-12-06", "timezone": "Asia/Dhaka" }
+  },
+  "requestId": "req_..."
+}
+```
+
+- Branch derived from session.
+- Counts follow the definitions in [business-workflows.md](./business-workflows.md#132-branch-dashboard-definitions).
+- Date range semantics documented; default today in Asia/Dhaka.
+
+### 5.9 Operator parcel list
+
+`GET /api/v1/operator/parcels?view=incoming&search=&page=1&limit=20&sort=-createdAt`
+
+Allowed `view`:
+
+- `at_branch`
+- `incoming`
+- `booked_here`
+- `destined_here`
+
+The query always includes the operator's branch constraint. Invalid view → `400 VALIDATION_ERROR`.
+
+### 5.10 Operator actions
+
+All action endpoints return the updated parcel summary and the created tracking event summary. The amount of detail is controlled by role.
+
+#### Receive at origin
+
+`POST /api/v1/operator/parcels/:id/receive-origin`
+
+- Body: `{}` or optional `{ "note": "..." }`.
+- Requires `BOOKED`; operator branch = origin.
+- Sets `RECEIVED_AT_ORIGIN`, `currentBranchId = origin`.
+
+#### Dispatch
+
+`POST /api/v1/operator/parcels/:id/dispatch`
+
+- Body: `{}` or optional `{ "note": "..." }`.
+- Requires `RECEIVED_AT_ORIGIN`; operator branch = origin/current; origin != destination.
+- Sets `IN_TRANSIT`, `currentBranchId = null`.
+
+#### Receive at destination
+
+`POST /api/v1/operator/parcels/:id/receive-destination`
+
+- Body: `{}`.
+- Requires `IN_TRANSIT`; operator branch = destination.
+- Sets `RECEIVED_AT_DESTINATION`, `currentBranchId = destination`.
+
+#### Out for delivery
+
+`POST /api/v1/operator/parcels/:id/out-for-delivery`
+
+- Body: `{}`.
+- Requires `RECEIVED_AT_DESTINATION`, or `RECEIVED_AT_ORIGIN` when origin = destination.
+- Sets `OUT_FOR_DELIVERY`.
+
+#### Confirm delivery
+
+`POST /api/v1/operator/parcels/:id/deliver`
+
+COD request:
+
+```json
+{ "collectedAmountPoisha": 116000 }
+```
+
+Prepaid request:
+
+```json
+{}
+```
+
+- Requires `OUT_FOR_DELIVERY`; operator branch = destination.
+- COD: `collectedAmountPoisha` required, integer, `>= totalDuePoisha`.
+- Creates one COD payment, marks parcel `DELIVERED`, writes history in a transaction.
+- If a COD payment already exists → `409 PAYMENT_ALREADY_COMPLETED`.
+- If amount short → `400 COD_AMOUNT_SHORT`.
+
+#### Record failure
+
+`POST /api/v1/operator/parcels/:id/fail`
+
+```json
+{
+  "reason": "PHONE_UNREACHABLE",
+  "note": "Called three times; no answer."
+}
+```
+
+- Requires `OUT_FOR_DELIVERY`.
+- `reason` enum required; `note` optional/private.
+- Increments attempts; sets `DELIVERY_FAILED`; no payment.
+
+#### Retry
+
+`POST /api/v1/operator/parcels/:id/retry`
+
+- Requires `DELIVERY_FAILED`.
+- Sets `OUT_FOR_DELIVERY`; records `RETRY_SCHEDULED`.
+
+### 5.11 Admin dashboard
+
+`GET /api/v1/admin/dashboard?from=2026-12-01&to=2026-12-31`
+
+```json
+{
+  "success": true,
+  "data": {
+    "period": { "from": "2026-12-01", "to": "2026-12-31", "timezone": "Asia/Dhaka" },
+    "totals": {
+      "customers": 1240,
+      "operators": 38,
+      "branches": 12,
+      "activeBranches": 10,
+      "parcels": 8234,
+      "inTransit": 94,
+      "delivered": 7010,
+      "failedDeliveries": 21,
+      "prepaidRevenuePoisha": 4820000,
+      "pendingPrepaid": 37,
+      "codCollectedPoisha": 21840000
+    },
+    "breakdowns": {
+      "parcelsByStatus": [],
+      "codByBranch": [],
+      "failedByReason": [],
+      "paymentsByOutcome": []
+    }
+  },
+  "requestId": "req_..."
+}
+```
+
+Definitions must match the business workflow doc. State clearly whether each metric respects the date range or is all-time.
+
+### 5.12 Admin user status
+
+`PATCH /api/v1/admin/users/:id/status`
+
+```json
+{
+  "status": "SUSPENDED",
+  "reason": "Left the company"
+}
+```
+
+Rules:
+
+- Admin only.
+- `status` in `SUSPENDED | DEACTIVATED | ACTIVE`.
+- Reason required for suspend/deactivate.
+- Cannot suspend/deactivate self or the last active Admin (`409 LAST_ADMIN_PROTECTED`).
+- On suspend/deactivate: revoke sessions immediately; audit.
+- Response returns safe user summary.
+
+### 5.13 Admin operator create/update
+
+`POST /api/v1/admin/operators`
+
+```json
+{
+  "name": "Rafiq Hasan",
+  "email": "rafiq@example.com",
+  "phone": "01712345678",
+  "branchId": "65f1..."
+}
+```
+
+- Branch must exist and be active.
+- Role is forced to `OPERATOR`.
+- Credential provisioning flow (temporary password vs invite) is an open question.
+- Response must not include a password hash or token.
+- `PATCH /api/v1/admin/operators/:id` accepts `branchId` and/or `status`; validate active branch and last-admin safety not applicable (operators only).
+
+### 5.14 Admin cancel parcel
+
+`POST /api/v1/admin/parcels/:id/cancel`
+
+```json
+{ "reason": "Customer requested cancellation after drop-off" }
+```
+
+- Admin only; allowed status list TBD.
+- Reason required.
+- Paid payments → `REFUND_PENDING`.
+- Writes history with actor admin.
+- Terminal afterwards.
+
+### 5.15 Admin payments
+
+`GET /api/v1/admin/payments?kind=COD&status=PAID&branchId=...&from=...&to=...&page=1&limit=20`
+
+Returns safe payment rows including parcel Tracking ID, customer summary, branch/collector, amount, status and timestamps. No card data.
+
+### 5.16 SSLCommerz IPN
+
+`POST /api/v1/webhooks/sslcommerz/ipn`
+
+- Public endpoint; authenticity is verified server-side (signature/validation).
+- Accepts gateway payload.
+- Returns `200` with a minimal acknowledgement for handled/duplicate events; `5xx` only for transient failures so the gateway can retry.
+- Does not use the normal auth cookie.
+- Does not return sensitive details.
+
+---
+
+## 6. Validation summary
+
+| Area | Rules |
+|---|---|
+| IDs | Valid ObjectId/string; invalid → `400 INVALID_ID` |
+| Email | Format, lowercase; uniqueness handled by auth |
+| Phone | BD format, normalised to `+8801XXXXXXXXX` |
+| Password | Better Auth policy; minimum length/complexity documented |
+| Name | 2–100 chars, trimmed |
+| Address | 5–300 chars; area 2–100; district/division enum |
+| Weight | Positive integer grams, <= active max |
+| Money | Non-negative integer poisha; no floats/strings |
+| Tracking ID | Uppercase format `^BEC-[A-Z0-9-]{8,20}$` (adjust to final format) |
+| Branch code | Uppercase `^[A-Z0-9-]{2,20}$` |
+| Parcel status | Enum; transitions only via actions |
+| Failure reason | Enum; required for failure |
+| Payment amount | Server-derived; COD collected >= due |
+| Date filters | ISO date/date-time; from <= to; max range documented |
+| Pagination | `page >= 1`, `1 <= limit <= 100` |
+| Unknown fields | Rejected or stripped consistently (prefer reject for sensitive endpoints) |
+
+---
+
+## 7. Error codes
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | Invalid/missing input |
+| `INVALID_ID` | 400 | Malformed resource ID |
+| `INVALID_WEIGHT` | 400 | Weight out of range |
+| `COD_AMOUNT_REQUIRED` | 400 | COD booking missing product amount |
+| `COD_AMOUNT_SHORT` | 400 | Collected cash below amount due |
+| `BRANCH_UNAVAILABLE` | 400 | Branch missing/inactive |
+| `PAYLOAD_TOO_LARGE` | 413 | Request body exceeds the configured limit |
+| `UNAUTHENTICATED` | 401 | No valid session |
+| `ACCOUNT_INACTIVE` | 403 | Suspended/deactivated |
+| `FORBIDDEN` | 403 | Role/action not allowed |
+| `NOT_FOUND` | 404 | Missing or out-of-scope resource |
+| `CONFLICT` | 409 | Unique/duplicate conflict |
+| `INVALID_STATE_TRANSITION` | 409 | Parcel/payment not in required state |
+| `PRICE_CHANGED` | 409 | Quote no longer matches active rule |
+| `PAYMENT_ALREADY_COMPLETED` | 409 | Parcel already paid/COD collected |
+| `PAYMENT_AMOUNT_MISMATCH` | 409 | Gateway amount/currency mismatch |
+| `IDEMPOTENCY_CONFLICT` | 409 | Same key used with a different payload |
+| `LAST_ADMIN_PROTECTED` | 409 | Prevent lockout |
+| `RATE_LIMITED` | 429 | Too many requests |
+| `CONFIGURATION_ERROR` | 503 | Missing active pricing rule/system config |
+| `SERVICE_UNAVAILABLE` | 503 | Dependency (database/upstream) not ready |
+| `GATEWAY_ERROR` | 502 | Payment provider failure |
+| `INTERNAL_ERROR` | 500 | Unexpected error |
+
+---
+
+## 8. Idempotency, pagination and filtering
+
+### 8.1 Idempotency
+
+- `POST /api/v1/parcels` and `POST /api/v1/parcels/:id/payments` require `Idempotency-Key`.
+- The key is stored with the operation result. Repeating the same key + same payload returns the original result; same key + different payload returns `409 IDEMPOTENCY_CONFLICT`.
+- Keys are scoped to the authenticated user and endpoint.
+- Webhooks use provider event IDs, not client idempotency keys.
+- A database unique index backs the application check.
+
+### 8.2 Pagination
+
+- `page` default 1; `limit` default 20, max 100.
+- `meta.total` and `meta.totalPages` are returned for admin/customer lists.
+- For very large audit/payment event lists, cursor pagination may be added later; Phase 1 page/limit is sufficient.
+
+### 8.3 Filtering and sorting
+
+- Allow-list filters per endpoint; reject unknown filters with `400`.
+- Date filters use ISO strings; define inclusive/exclusive semantics in the OpenAPI description and consistently in code.
+- Sort allow-list; default `-createdAt` for most lists.
+- Search fields documented; no unindexed full-collection regex on every request.
+
+---
+
+## 9. Frontend integration notes
+
+- Use the Better Auth client with `baseURL` set to the public origin; production uses same-origin `/api`.
+- A shared `apiFetch` wrapper:
+  - sends `credentials: "include"`;
+  - parses the success/error envelope;
+  - attaches a request ID for support;
+  - maps `401` to sign-in and `403 ACCOUNT_INACTIVE` to a clear suspension screen;
+  - never trusts hidden UI for authorization.
+- Next.js server components that fetch private data must forward the incoming cookies to the API; alternatively fetch client-side after hydration. Do not call the API with an admin/service secret from the browser.
+- Route guards in Next.js are UX only; Express is authoritative.
+- Forms use client-side validation for UX and Zod/server validation for truth.
+- Money helpers: format poisha to `৳` with two decimals or whole taka as appropriate; never use floating-point arithmetic for totals.
+- Weight helpers: display kg from grams; convert user input carefully (e.g., `2.5 kg → 2500 g`).
+- Payment return pages call `GET /payments/:id` or `POST /payments/:id/sync`; show "processing" until server-confirmed.
+- Operator UI should be mobile-friendly, with large tap targets and a clear current-status/action panel.
+- Admin tables should support server-side pagination/filtering; do not load all parcels.
+
+---
+
+## 10. API documentation and contract management
+
+- Maintain an OpenAPI 3 document (`openapi.yaml`) once endpoints stabilise; generate it from Zod schemas if practical, otherwise keep it hand-written and reviewed.
+- Every endpoint must state: auth policy, role, scope, request schema, response schema, error codes and rate limit.
+- Add contract tests for critical endpoints: fee quote, booking, public tracking, transitions, payment initiation, IPN, admin status.
+- Version the contract with the code; breaking changes require `/api/v2` and a migration note.
+- Provide example requests/responses for the client demo and frontend development.
+
+---
+
+## 11. API open questions
+
+- Better Auth final route names/collection mapping and staff Google policy (Q-14/Q-15).
+- Exact admin cancellation statuses (Q-11).
+- COD product amount field and validation (Q-05).
+- Payment attempt expiry and retry window (Q-13).
+- Public fee quote input: district vs branch, and the definition of Dhaka (Q-01/Q-02).
+- Search fields for customer/admin lists and whether receiver phone search is required (Q-30).
+- Reporting date range semantics and time zone (Q-18).
+- Whether Admin may perform operational transitions (currently no).
+- Refund endpoint/UI scope (Q-11).
