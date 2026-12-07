@@ -12,7 +12,7 @@ const BD_E164_PHONE_REGEX = /^\+8801[3-9]\d{8}$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Permissive by design: the exact Tracking ID format is Q-25 (open). Only the
 // documented properties are enforced — uppercase, server-generated, no spaces.
-const TRACKING_ID_REGEX = /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
+export const TRACKING_ID_REGEX = /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
 
 /**
  * Normalises valid Bangladeshi numbers to `+8801XXXXXXXXX`; leaves anything
@@ -155,6 +155,14 @@ const parcelSchema = new Schema<IParcel>(
       match: [UUID_REGEX, 'clientRequestId must be a UUID (Idempotency-Key header).'],
       immutable: true,
     },
+    // SHA-256 of the validated request body; detects same-key/different-
+    // payload replays (api-design §8.1). Never leaves the server.
+    clientRequestHash: {
+      type: String,
+      required: true,
+      trim: true,
+      immutable: true,
+    },
     originBranchId: {
       type: Schema.Types.ObjectId,
       ref: 'Branch',
@@ -199,6 +207,13 @@ const parcelSchema = new Schema<IParcel>(
       required: true,
       trim: true,
       minlength: 1,
+      maxlength: 500,
+    },
+    // Operator-only note; never returned by public tracking (api-design §5.2).
+    deliveryInstructions: {
+      type: String,
+      default: null,
+      trim: true,
       maxlength: 500,
     },
     weightGrams: {

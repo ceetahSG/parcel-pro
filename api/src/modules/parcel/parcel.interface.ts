@@ -50,6 +50,13 @@ export interface IParcel {
   customerId: Types.ObjectId;
   /** Idempotency-Key (UUID) from the booking request; unique per customer. */
   clientRequestId: string;
+  /**
+   * SHA-256 fingerprint of the validated request body (canonical key order).
+   * Stored so a repeated Idempotency-Key carrying a different payload can be
+   * rejected with `409 IDEMPOTENCY_CONFLICT` (api-design §8.1). Server-side
+   * only; never returned by any endpoint.
+   */
+  clientRequestHash: string;
   originBranchId: Types.ObjectId;
   destinationBranchId: Types.ObjectId;
   /** Physical custody branch; null at booking and while in transit. */
@@ -63,6 +70,11 @@ export interface IParcel {
   /** Free-text until Q-41 approves a taxonomy (no enum by design). */
   category: string | null;
   description: string;
+  /**
+   * Optional operator-only delivery note (database-design §2.3 retained
+   * field, api-design §5.2: max 500 chars, never public).
+   */
+  deliveryInstructions: string | null;
   /** Customer-declared weight in whole grams (1 .. active rule maxWeightGrams). */
   weightGrams: number;
   /** Liability reference only; >= 0; cap pending Q-44. */

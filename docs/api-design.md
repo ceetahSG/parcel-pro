@@ -164,6 +164,8 @@ Rules:
 | GET | `/api/v1/payments/:id` | Customer (owner) | Own payment status/detail |
 | POST | `/api/v1/payments/:id/sync` | Customer (owner) | Ask server to re-check gateway status; rate-limited; never trusts client state |
 
+**Stage 9 (2026-12-07):** `POST /api/v1/parcels`, `GET /api/v1/parcels` and `GET /api/v1/parcels/:id` are implemented (contracts in §5.2–§5.4). All other rows in this table remain future stages.
+
 ### 3.4 Operator
 
 All operator routes derive the branch from the session user; the client never supplies a scope branch.
@@ -406,6 +408,18 @@ Response `201`:
 
 For prepaid, `paymentStatus` is `UNPAID` and the client initiates payment separately.
 
+**Implementation (Stage 9, 2026-12-07):**
+
+- **Live** at `POST /api/v1/parcels`, guarded by `requireAuth` → `requireActiveUser` → `requireRole(CUSTOMER)` → `validate({ body: createParcelSchema })`. The body schema is `.strict()`, so every undocumented key — including `customerId`, `status`/`parcelStatus`, `paymentStatus`, `trackingId`, `deliveryCharge`, `deliveryFeePoisha`, `totalDuePoisha` — is rejected with `400 VALIDATION_ERROR`. The service input type carries no `customerId` field at all, so mass assignment of server-owned fields is impossible by construction.
+- **`Idempotency-Key` is required** (UUID; checked before the body — missing/invalid → `400 VALIDATION_ERROR`, field `Idempotency-Key`). It becomes `parcels.clientRequestId`, unique per customer: an identical repeat returns the original parcel with **200** (new bookings return **201**); the same key with a **different payload** returns `409 IDEMPOTENCY_CONFLICT`. The payload fingerprint is a SHA-256 of the validated body in canonical key order, stored on the parcel (§8.1).
+- **Processing order** (each condition maps to its own row of business-workflows §5.7): idempotency fast path → origin/destination branch existence and `ACTIVE` → fee calculation through the pricing service (`weightGrams` must be a positive integer within the active rule's `maxWeightGrams`, else `400 INVALID_WEIGHT`; no active rule → `503 CONFIGURATION_ERROR`) → COD amount rules (`400 COD_AMOUNT_REQUIRED` / `400 INVALID_AMOUNT`) → persist. Branch validation runs before the quote because the quote takes the branches' districts; simultaneous failures therefore resolve branch-first (400 before 503).
+- **Validation:** phones normalised to `+8801XXXXXXXXX` at the route; free text trimmed and rejected if it contains HTML tags; `weightGrams` and all poisha amounts integers (fractional → `VALIDATION_ERROR`); `declaredValuePoisha` integer ≥ 0.
+- **Open decisions honoured, not invented:** `category` is accepted as free text (2–50 chars) until Q-41 defines the taxonomy; `declaredValuePoisha` has no upper cap until Q-44.
+- **Tracking ID** is server-generated only — `PP-` + 12 uppercase hex characters (48 bits of entropy per attempt; matches `TRACKING_ID_REGEX`, i.e. uppercase alphanumeric groups separated by hyphens, 6–64 chars). Uniqueness is enforced by the database unique index; a collision regenerates and retries (3 attempts, then `500 INTERNAL_ERROR`). The exact production format is Q-25 (open); the `BEC-7K2M-…` example above is illustrative.
+- **Initial state** is fixed server-side: `status = BOOKED`, `paymentStatus = UNPAID`, `currentBranchId = null`, `version = 0`, `codProductAmountPoisha = 0` for prepaid, `totalDuePoisha = deliveryFeePoisha + codProductAmountPoisha`. The `pricing` snapshot stores `ruleId`, `ruleVersion` and every fee input from the quote. The parcel and its `BOOKED` history row are written in **one MongoDB transaction**; a deployment without transactions (standalone MongoDB) uses the documented sequential fallback with a compensating delete (business-workflows §5.2).
+- **Response** contains only the documented fields above — no `customerId`, `clientRequestId`, `clientRequestHash`, `pricing` snapshot, `version` or operator identities.
+- **Not yet enforced: `409 PRICE_CHANGED`.** The request contract carries no quote reference (no displayed fee or `pricingRuleVersion` for the server to compare), so a changed price cannot be detected; revisit when the booking form passes its displayed quote (business-workflows §5.4/§5.7). Until then the server simply charges the current active rule's fee at booking time.
+
 ### 5.3 Customer parcel list
 
 `GET /api/v1/parcels?status=IN_TRANSIT&search=BEC-&from=2026-12-01&to=2026-12-31&page=1&limit=20&sort=-createdAt`
@@ -415,6 +429,8 @@ For prepaid, `paymentStatus` is `UNPAID` and the client initiates payment separa
 - Date filters are inclusive start, exclusive end (document precisely).
 - Sort allow-list: `createdAt`, `statusUpdatedAt`, `trackingId`.
 - Response includes summary rows, not full history.
+
+**Implementation (Stage 9, 2026-12-07):** live with pagination (`page` ≥ 1, `limit` 1–100, defaults 1/20) and `status` filtering (parcel-status enum); `meta` = `{ page, limit, total, totalPages }`, rows sorted `-createdAt`, always scoped to the session customer. `search`, `from`, `to` and `sort` are **not implemented yet** and — like any unknown query parameter — are rejected with `400 VALIDATION_ERROR` by the strict query schema rather than silently ignored (§8.3).
 
 ### 5.4 Customer parcel detail and timeline
 
@@ -428,6 +444,8 @@ For prepaid, `paymentStatus` is `UNPAID` and the client initiates payment separa
 
 - Owner only.
 - Returns ordered timeline with event/status/time/branch public info; no internal notes or `locationText`.
+
+**Implementation (Stage 9, 2026-12-07):** `GET /api/v1/parcels/:id` is live — owner only, scoped by the session customer, so another customer's parcel is indistinguishable from a missing one (`404 NOT_FOUND`, never `403`; no existence leak). It returns the documented detail set (parties with normalised phones, weight and billable weight, fee breakdown, `pricing` snapshot with `ruleId`/`ruleVersion`, branch summaries, operational counters and cancellation fields) and omits `clientRequestId`, `clientRequestHash`, `customerId` and `cancelledByUserId`. `GET /api/v1/parcels/:id/tracking` is **not implemented yet** — the customer timeline belongs to a later stage.
 
 ### 5.5 Cancel booking
 
@@ -769,6 +787,7 @@ Returns safe payment rows including parcel Tracking ID, customer summary, branch
 | `INVALID_WEIGHT` | 400 | Weight out of range |
 | `COD_AMOUNT_REQUIRED` | 400 | COD booking missing product amount |
 | `COD_AMOUNT_SHORT` | 400 | Collected cash below amount due |
+| `INVALID_AMOUNT` | 400 | COD/prepaid amount invalid (negative COD, amount on prepaid) |
 | `BRANCH_UNAVAILABLE` | 400 | Branch missing/inactive |
 | `PAYLOAD_TOO_LARGE` | 413 | Request body exceeds the configured limit |
 | `UNAUTHENTICATED` | 401 | No valid session |
@@ -799,6 +818,8 @@ Returns safe payment rows including parcel Tracking ID, customer summary, branch
 - Keys are scoped to the authenticated user and endpoint.
 - Webhooks use provider event IDs, not client idempotency keys.
 - A database unique index backs the application check.
+
+**Implementation status (Stage 9):** booking (`POST /api/v1/parcels`) enforces all of the above except the webhook bullet — required UUID header, key stored as `parcels.clientRequestId` with a database unique index on `(customerId, clientRequestId)`, keys scoped to the session customer, and a payload fingerprint (SHA-256 of the validated body in canonical key order, stored as `parcels.clientRequestHash`) that turns same-key/different-payload into `409 IDEMPOTENCY_CONFLICT`, including when a concurrent insert race is lost. Replaying an identical payload returns the original parcel with **200**. Payment endpoints reuse the same pattern when they land.
 
 ### 8.2 Pagination
 

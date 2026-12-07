@@ -552,3 +552,60 @@ Where the controls above stand in the actual code, for the approved **single-ori
 **Ready for Phase 1 continuation:** headers, CORS allow-list, fail-closed env validation, logging/request IDs, error envelope, body limits, rate limiting, layered CSRF/origin checks, cookie policy, guards and immediate suspension are implemented and verified.
 
 **Still not a launch sign-off:** password reset waits on the Q-20 email provider, Google OAuth waits on client credentials, webhook signature validation is Phase 5, rate limiting has no automated test, and the §15 acceptance checklist remains the launch gate. Two legacy documents in the dev `users` collection carry no `role`/`accountStatus` and cannot pass `requireActiveUser` — review them (with approval) before Phase 1 user testing.
+
+---
+
+## 18. Customer booking API (Stage 9, 2026-12-07)
+
+Where the customer parcel endpoints (`POST /api/v1/parcels`, `GET /api/v1/parcels`, `GET /api/v1/parcels/:id`) stand in the code, covering the four aspects below. Every claim is verified by `api/tests/parcel.test.ts` (26 tests, part of the full suite run on 2026-12-07).
+
+### 18.1 Endpoints and guards
+
+| Endpoint | Guard chain, in order |
+|---|---|
+| `POST /api/v1/parcels` | `requireAuth` (session → fresh user record) → `requireActiveUser` (account status; revokes sessions) → `requireRole(CUSTOMER)` → Zod body → handler (required `Idempotency-Key` checked first inside the handler) |
+| `GET /api/v1/parcels` | same chain → Zod query (`.strict()`: pagination + status filter) |
+| `GET /api/v1/parcels/:id` | same chain → Zod params (ObjectId) → owner-scoped query |
+
+- Operators and admins receive `403 FORBIDDEN` on all three (the role guard runs before validation); unauthenticated requests receive `401 UNAUTHENTICATED`; suspended/deactivated accounts are refused — `403 ACCOUNT_INACTIVE` when a session survives a status change, `401` when suspension already revoked the session. Both paths are tested.
+- Every repository query is scoped by the **session** customer id. Another customer's parcel is indistinguishable from a missing one (`404 NOT_FOUND`, never `403`), so existence is not leaked and cross-customer list rows can never appear.
+
+### 18.2 Input validation and mass assignment
+
+- Zod `.strict()` on body, query and params: undocumented keys are rejected with `400 VALIDATION_ERROR`, so `customerId`, `status`/`parcelStatus`, `paymentStatus`, `trackingId`, `deliveryCharge`, `deliveryFeePoisha` and `totalDuePoisha` can never be supplied by a client. Fees are always recomputed server-side by the pricing service; the client's price is never accepted.
+- The booking service's input type has no `customerId` field at all — the parcel's owner is the session user by construction, not by filtering.
+- Money (poisha) and weight (grams) are integers at the route; phones are normalised to `+8801XXXXXXXXX`; free text is trimmed and rejected if it contains HTML tags; the shared `validate` middleware rejects Mongo operator keys in every input.
+- `Idempotency-Key` must be a UUID and is fingerprinted (SHA-256 of the validated body in canonical key order, stored as `parcels.clientRequestHash`), so the same key with a different payload fails `409 IDEMPOTENCY_CONFLICT` instead of silently returning an unrelated parcel.
+- Response DTOs list fields explicitly — no document spreads — so internal fields (`clientRequestId`, `clientRequestHash`, `cancelledByUserId`, operator identities) never leave the API.
+
+### 18.3 Initial status and server-owned state
+
+Fixed at booking and never client-influenced:
+
+| Field | Initial value |
+|---|---|
+| `status` | `BOOKED` |
+| `paymentStatus` | `UNPAID` |
+| `currentBranchId` | `null` (no branch custody yet) |
+| `version` | `0` |
+| `codProductAmountPoisha` | `0` for prepaid; the validated COD amount otherwise |
+| `deliveryAttempts` / `statusUpdatedAt` | `0` / booking time |
+
+- Tracking ID: server-generated only — `PP-` + 12 uppercase hex characters (48 bits per attempt); the database unique index is authoritative and a collision regenerates and retries (3 attempts). Clients cannot choose or influence a parcel's identity.
+- The pricing snapshot (`ruleId`, `ruleVersion`, districts, base/extra fees, currency) is stored at booking, so later pricing-rule changes never rewrite historical parcels.
+- `deliveryInstructions` is retained as an operator-only note and is never returned by any customer-facing response.
+
+### 18.4 Booking sequence and data integrity
+
+1. Session → fresh user → account status → role (guards in §18.1).
+2. Zod validation (body/query/params) + required UUID `Idempotency-Key`.
+3. Idempotency fast path: an existing parcel for `(customerId, clientRequestId)` → payload fingerprint matches → `200` with the original parcel; mismatch → `409 IDEMPOTENCY_CONFLICT`.
+4. Origin and destination branch existence + `ACTIVE` (`400 BRANCH_UNAVAILABLE`, field names the offending side).
+5. Server-side fee calculation via the pricing service (`400 INVALID_WEIGHT`, `503 CONFIGURATION_ERROR` when no active rule — never a hardcoded fallback).
+6. COD/prepaid amount rules (`400 COD_AMOUNT_REQUIRED` / `400 INVALID_AMOUNT`).
+7. Build the parcel and its `BOOKED` history row with one shared `_id` → **one MongoDB transaction**. Standalone deployments without transactions use the documented fallback: sequential writes plus a compensating delete of the parcel if the history insert fails, so no parcel ever exists without its initial history row.
+8. Duplicate key on `trackingId` → regenerate and retry; duplicate key on `(customerId, clientRequestId)` → return the concurrent winner (payload-checked).
+9. `201` with the documented summary (`200` on an idempotent replay).
+
+- The append-only guarantee of tracking history is preserved: the initial row uses `create`, and the model's append-only hooks still block any later mutation of history rows.
+- No new auth surface: the endpoints sit behind the existing session guards, `apiRateLimiter` and the origin/CSRF checks (§10.4, §11), and the handlers add no unauthenticated or cross-tenant path.

@@ -29,6 +29,7 @@ const validParcelInput = (): Partial<IParcel> => ({
   trackingId: 'BEC-7K2M-9QX4-TP3N',
   customerId: oid(),
   clientRequestId: randomUUID(),
+  clientRequestHash: '5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef',
   originBranchId: oid(),
   destinationBranchId: oid(),
   currentBranchId: null,

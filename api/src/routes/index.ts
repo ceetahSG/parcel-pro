@@ -6,6 +6,7 @@ import { API_VERSION } from '../constants/index.js';
 import { sendSuccess } from '../utils/response.js';
 import { AuthRoutes } from '../modules/auth/auth.route.js';
 import { BranchRoutes } from '../modules/branch/branch.route.js';
+import { ParcelRoutes } from '../modules/parcel/parcel.route.js';
 import { FeeQuoteRoutes } from '../modules/pricing/pricing.route.js';
 import { AdminUserRoutes, MeRoutes } from '../modules/user/user.route.js';
 
@@ -31,5 +32,6 @@ router.use('/me', MeRoutes);
 router.use('/admin', AdminUserRoutes);
 router.use('/public/branches', BranchRoutes);
 router.use('/public/fee-quotes', FeeQuoteRoutes);
+router.use('/parcels', ParcelRoutes);
 
 export default router;

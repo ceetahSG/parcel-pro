@@ -178,6 +178,15 @@ Rules:
 
 If the request is a duplicate (`customerId + clientRequestId`), return the existing parcel instead of creating another.
 
+**Implementation (Stage 9, 2026-12-07):**
+
+- **Actual execution order:** Zod validation at the route (`.strict()` body, required UUID `Idempotency-Key`) → idempotency fast path (same key + same payload → return the original parcel with `200`; different payload → `409 IDEMPOTENCY_CONFLICT`) → branch load and `ACTIVE` check (it must run first because the quote takes the branches' districts) → `quoteFee` from the pricing service, which serves list steps 2 and 5–6 together (`INVALID_WEIGHT` and `503 CONFIGURATION_ERROR` surface here) → COD amount rules → build both documents → persist. No §5.7 failure row depends on this ordering, but simultaneous failures resolve branch-first (400 before 503).
+- **Tracking ID:** `PP-` + 12 uppercase hex characters — 48 bits of entropy per attempt from `crypto.randomBytes`, matching the schema pattern (`^[A-Z0-9]+(?:-[A-Z0-9]+)*$`, 6–64 chars). The database unique index is the authority: a duplicate key on `trackingId` regenerates the ID and retries (3 attempts). The exact production format remains Q-25 (open).
+- **Atomicity:** the parcel and its `BOOKED` history row are created in a single MongoDB transaction (`session.withTransaction` — database-design principle 8: production runs on a replica set). If the deployment cannot run transactions (standalone MongoDB, error code 20 / "Transaction numbers are not allowed"), the code falls back to the documented safe alternative: write the parcel first, then the history row; if the history insert fails, **delete the just-created parcel** (compensating delete) so no parcel can exist without its initial `BOOKED` row, then rethrow the original error. Duplicate-key (11000) and validation errors are never mistaken for "transactions unsupported".
+- **History row:** `eventType = BOOKED`, `fromStatus = null`, `toStatus = BOOKED`, `branchId = null`, `actorUserId` = the session customer, `actorRole = CUSTOMER`, `requestId` = request correlation id, `occurredAt` = booking time. It is written with `create` (never `bulkWrite`), preserving the model's append-only guarantee.
+- **Server-authoritative fields:** `customerId` comes from the session — the request body has no such field; `status`/`paymentStatus` are fixed initial values; the fee is always recomputed by the pricing service (the client never sends a price); the Tracking ID is server-generated. The `.strict()` body schema rejects any attempt to supply these keys.
+- **Response:** `201` for a new booking, `200` for an idempotent replay, carrying only the documented summary (id, trackingId, status, payment method/status, fee totals, branch summaries, `estimatedDeliveryDate`, `createdAt`).
+
 ### 5.3 Booking sequence
 
 ```mermaid
@@ -271,7 +280,11 @@ If origin = destination:
 | Duplicate idempotency key | Return original parcel (idempotent) |
 | Price changed | `409 PRICE_CHANGED` with new quote |
 
-**Implementation status (Stage 8):** for the fee-quote endpoint (`POST /api/v1/public/fee-quotes`) the rows *Branch missing/inactive*, *Weight invalid/over limit* and *No active pricing rule* are **live** and verified by `api/tests/pricing.test.ts`. The remaining rows are booking/delivery-time rules and stay pending their phases (booking is not implemented in Stage 8).
+**Implementation status (Stage 9, 2026-12-07):** every row except *Price changed* is now **live** across the two pricing-aware endpoints — the fee-quote endpoint (`POST /api/v1/public/fee-quotes`, Stage 8, `api/tests/pricing.test.ts`) and booking (`POST /api/v1/parcels`, Stage 9, `api/tests/parcel.test.ts`):
+
+- *Branch missing/inactive*, *Weight invalid/over limit*, *No active pricing rule* → live on both endpoints. Booking validates branches itself before quoting, so a simultaneous branch + rule failure returns the branch `400` first.
+- *Missing COD product amount*, *COD amount negative/invalid*, *Invalid phone/address*, *Duplicate idempotency key* → live for booking (Stage 9). A duplicate key returns the original parcel with `200` when the payload matches and `409 IDEMPOTENCY_CONFLICT` when it differs (api-design §8.1).
+- *Price changed* (`409 PRICE_CHANGED`) → **still pending:** the booking request carries no quote reference (no displayed fee or `pricingRuleVersion` for the server to compare), so a changed price cannot be detected without changing the request contract. Revisit when the booking form passes its displayed quote; until then the server charges the current active rule's fee at booking time.
 
 ---
 
