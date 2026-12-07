@@ -826,6 +826,23 @@ This is a greenfield database, so no production migration is required. If the cl
 - If required, define source mapping, deduplication, Tracking ID assignment, and historical timestamps before import.
 - Do not invent historical tracking events; import only what is verifiable.
 
+#### 11.2.1 Legacy `branches` field-name migration (dev/staging data)
+
+The two pre-existing `branches` documents in the dev database were written before the schema correction and still carry the legacy keys `Name` and `address` instead of `name` and `addressLine` (see §2.2). The database also still has stale **unique** indexes on `Name`, `address`, `district`, `area` and `phone`, which contradict the rule that `branchCode` is the only business-unique field and would block a second branch in the same district.
+
+`api/scripts/migrate-branch-fields.ts` handles both:
+
+- **Dry-run by default** — running the script with no flags only prints a report; it performs no writes.
+- **`--apply`** — exports a full JSON backup of the collection to `api/backups/branches-<timestamp>.json` *before* any write, then renames fields and drops the stale unique indexes.
+- **Idempotent** — re-running reports "already migrated" and changes nothing.
+- **No data loss** — the legacy key is removed only in the same atomic update that writes the new key, and only when the new key is absent and the legacy value is a non-empty string. Documents where both keys exist (conflicts) or where the legacy value is malformed are reported and left untouched; they require manual review.
+- **`--rollback <backup-file>`** — restores every document exactly from a backup file (documents are replaced field-for-field; dropped indexes are not restored because they were stale by design).
+- **Production guard** — `--apply`/`--rollback` refuse to run when `NODE_ENV=production` unless `--allow-production` is also passed.
+
+**Status: the script has been written, type-checked and linted, but has NOT been executed.** Execution requires explicit approval and should follow: dry-run → review report → backup → `--apply` → re-run dry-run (expect "nothing to do"). Rollback is the backup file produced by that same run.
+
+Backups created by the script live in `api/backups/` and are git-ignored (they contain database documents).
+
 ### 11.3 Index creation
 
 - Development: Mongoose may create indexes automatically.

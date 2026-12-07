@@ -119,6 +119,7 @@ Rules:
 |---|---|---|---|
 | GET | `/health` | Public | Liveness; no sensitive data |
 | GET | `/health/ready` | Public (restricted) | DB connectivity/readiness; minimal detail |
+| GET | `/api/v1/health` | Public | API status, database status, environment, timestamp; no system details |
 
 ### 3.2 Public
 

@@ -49,7 +49,7 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
 
 **Tasks**
 
-- Review these documents with the client; resolve or explicitly accept defaults for blocking questions.
+- Review these documents with the client; resolve or explicitly accept defaults for blocking questions. The minimum decision set for Phase 1 is listed in [open-questions §10.2/§10.3](./open-questions.md#10-pre-phase-1-review-2026-12-06): Q-14, Q-16, Q-17 (access-control half), Q-31, Q-42, plus an explicit accept-or-defer for Q-21, Q-27 and Q-29.
 - Produce wireframes/screen map for visitor, customer, operator and admin.
 - Finalise the API contract v0 and status/enum glossary.
 - Set up:
@@ -63,6 +63,7 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
   - error monitoring (Sentry or equivalent) if used.
 - Confirm the initial branch list, pricing rules, max weight, COD product amount policy, cancellation/refund policy, and reporting time zone.
 - Set up repository conventions, branch protection, CI skeleton, issue board and definition of done.
+  - Dependency policy: keep `npm audit` at 0 vulnerabilities; do **not** use `npm audit fix --force` (it downgrades nodemon). The dev-only nodemon→minimatch advisory is resolved with an npm `overrides` entry (`minimatch ^11.0.10`), verified by audit and a live nodemon restart test.
 - Agree demo data and acceptance test script.
 
 **Deliverables**
@@ -95,6 +96,8 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
 
 **Objective:** Build the secure API skeleton and identity/authorization foundation that every later phase depends on.
 
+**Status note (2026-12-06):** Foundation items below are implemented and verified — TypeScript/ESLint/test harness, env validation (fail-closed in production), request ID + structured logging, helmet/CORS allow-list, Zod `validate`, `AppError` + global error handler, response envelope, 404 handler, health endpoints (lint, type-check, 22 tests and build green; `npm audit --omit=dev` clean). **Remaining:** rate limiting, Better Auth, guards, branch CRUD/admin, seeds, OpenAPI, and the branch data migration below.
+
 **Tasks**
 
 - Project setup: TypeScript strict, formatting/lint, test runner, folder structure, env validation.
@@ -107,6 +110,7 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
   - response envelope;
   - rate limiting;
   - not-found handler.
+- Security readiness additions per [security-plan §17.2](./security-plan.md#17-security-readiness-review-2026-12-06): rate limiter (after CORS, before routers, proxy-aware), Origin/Referer check on state-changing requests, session cookie policy (`HttpOnly`/`Secure`/`SameSite=Lax`).
 - Better Auth integration:
   - mount at `/api/auth/*` before body parsing as required;
   - user schema + additional fields (`role`, `status`, `branchId`) with server-only input;
@@ -122,6 +126,7 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
   - status;
   - optional coordinates;
   - public active-only listing.
+  - **Existing data:** run `api/scripts/migrate-branch-fields.ts` — dry-run first, review the report, then `--apply` (writes a backup to `api/backups/` first) with explicit approval; re-run the dry-run to confirm "nothing to do". Renames legacy `Name`→`name` / `address`→`addressLine` and drops the stale unique indexes on `Name`/`address`/`district`/`area`/`phone`. **Not yet executed.** Details: [database-design §11.2.1](./database-design.md#1121-legacy-branches-field-name-migration-devstaging-data).
 - Immediate suspension mechanism: status update + session revocation + per-request check.
 - Seed script (admin, demo branches, demo customer/operator optional).
 - Test harness: unit + integration with a test database/replica set.
@@ -664,6 +669,7 @@ Use the client's eight acceptance criteria as the master script, plus:
 | Client feedback latency | Medium | Medium | 2-day response expectation; weekly demos |
 | Scope creep (SMS, pickup, riders) | High | Medium | Out-of-scope list; change request process |
 | Data migration from spreadsheets | Medium | Medium | Separate task; not assumed in timeline |
+| Legacy branch documents/indexes block new branches | Low | Medium | Idempotent dry-run migration script with backup/rollback; run before branch CRUD ([database-design §11.2.1](./database-design.md#1121-legacy-branches-field-name-migration-devstaging-data)) |
 | Security incident | Low | High | Checklist, review, monitoring, backups, least privilege |
 | Key-person dependency | Medium | Medium | Documentation, code review, handover |
 

@@ -1,0 +1,82 @@
+export interface ApiErrorDetail {
+  field?: string;
+  message: string;
+}
+
+export interface ApiErrorEnvelope {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: ApiErrorDetail[];
+  };
+  requestId?: string;
+}
+
+export interface ApiSuccessEnvelope<T> {
+  success: true;
+  data: T;
+  meta?: Record<string, unknown>;
+  requestId?: string;
+}
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: ApiErrorDetail[];
+  readonly requestId?: string;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: ApiErrorDetail[],
+    requestId?: string,
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.requestId = requestId;
+  }
+}
+
+const getApiBaseUrl = (): string => {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  return configured ? configured.replace(/\/+$/, "") : "";
+};
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${getApiBaseUrl()}${normalizedPath}`;
+
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(url, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | ApiSuccessEnvelope<T>
+    | ApiErrorEnvelope
+    | null;
+
+  if (!response.ok || !payload || !payload.success) {
+    const errorPayload = payload && !payload.success ? payload.error : null;
+    throw new ApiClientError(
+      response.status,
+      errorPayload?.code ?? "REQUEST_FAILED",
+      errorPayload?.message ?? "Request failed.",
+      errorPayload?.details,
+      payload?.requestId,
+    );
+  }
+
+  return payload.data;
+}

@@ -2,11 +2,16 @@ import express, { type Application, type Request, type Response } from 'express'
 import cors from 'cors';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
+import { ERROR_CODES } from './constants/index.js';
 import env from './config/env.js';
-import { sendError, sendSuccess } from './lib/response.js';
+import { sendError, sendSuccess } from './utils/response.js';
 import { globalErrorHandler } from './middlewares/globalErrorHandler.js';
 import { notFoundHandler } from './middlewares/notFoundHandler.js';
+import { originCheck } from './middlewares/originCheck.js';
+import { apiRateLimiter, authRateLimiter } from './middlewares/rateLimit.js';
+import { requestLogger } from './middlewares/requestLogger.js';
 import { requestId } from './middlewares/requestId.js';
+import { authRouteHandler } from './modules/auth/auth.handler.js';
 import router from './routes/index.js';
 
 const app: Application = express();
@@ -14,17 +19,27 @@ const app: Application = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
+// Order matters (docs/security-plan.md §17.2):
+// requestId → helmet → cors → requestLogger → originCheck →
+// Better Auth (/api/auth/*splat before body parsers) → body parsers →
+// rate-limited /api/v1 routers → notFound → globalErrorHandler.
 app.use(requestId);
 app.use(helmet());
 app.use(
   cors({
-    origin: env.TRUSTED_ORIGINS,
+    origin: env.CORS_ORIGINS,
     credentials: true,
   }),
 );
+app.use(requestLogger);
+app.use(originCheck);
+
+app.all('/api/auth/*splat', authRateLimiter, authRouteHandler);
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
+// Liveness probe: process is up. No system details.
 app.get('/health', (_req: Request, res: Response) => {
   sendSuccess(res, {
     status: 'ok',
@@ -32,11 +47,10 @@ app.get('/health', (_req: Request, res: Response) => {
   });
 });
 
+// Readiness probe: only reports ready when the database is reachable.
 app.get('/health/ready', (_req: Request, res: Response) => {
-  const databaseUp = mongoose.connection.readyState === 1;
-
-  if (!databaseUp) {
-    sendError(res, 503, 'SERVICE_UNAVAILABLE', 'The database is not ready.');
+  if (mongoose.connection.readyState !== 1) {
+    sendError(res, 503, ERROR_CODES.SERVICE_UNAVAILABLE, 'The database is not ready.');
     return;
   }
 
@@ -53,7 +67,7 @@ app.get('/', (_req: Request, res: Response) => {
   });
 });
 
-app.use('/api/v1', router);
+app.use('/api/v1', apiRateLimiter, router);
 
 app.use(notFoundHandler);
 app.use(globalErrorHandler);

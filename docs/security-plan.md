@@ -503,3 +503,46 @@ Controls:
 | Branch shared devices | Session timeout/logout policy needed | Q-17 |
 
 **Important:** these are not reasons to delay the core security controls. The controls in §4–§8 are required for launch regardless of the policy answers.
+
+---
+
+## 17. Security readiness review (2026-12-06)
+
+Where the controls above stand in the actual code, for the approved **single-origin** deployment (one production origin; API and frontend served from the same site). Every "verified" row was produced by running the stated check in this review; nothing else is claimed.
+
+### 17.1 Verified in the running API
+
+| Control | Status | Evidence |
+|---|---|---|
+| Security headers | ✅ Implemented | Live response headers include Helmet defaults: `content-security-policy` (`default-src 'self'`…), `strict-transport-security: max-age=31536000; includeSubDomains`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `x-frame-options: SAMEORIGIN`, `cross-origin-opener-policy: same-origin`, `cross-origin-resource-policy: same-origin`. Tune CSP for the Next.js client and add HSTS `preload` only when TLS is confirmed (§10.1). |
+| Framework fingerprinting | ✅ Implemented | `x-powered-by` explicitly disabled; no `Server` header observed. |
+| CORS allow-list | ✅ Implemented | Allowed origin (`http://localhost:3000`) receives `access-control-allow-origin` and `vary: Origin`; an unknown origin (`https://evil.example`) receives **no** `access-control-allow-origin`, so browsers block it. `credentials: true` is paired with an explicit env allow-list, never `*`. |
+| Fail-closed configuration | ✅ Implemented | `parseEnv` exits with code 1 when production is missing `BETTER_AUTH_SECRET`/`BETTER_AUTH_URL`/`FRONTEND_URL` or when `PORT` is malformed (tested). |
+| Request ID + structured logs | ✅ Implemented | Every response carries `x-request-id`; JSON logs contain requestId, method, path, status and duration only — no headers, cookies or bodies. |
+| Error handling | ✅ Implemented | Unknown routes return the `{ success: false, error: { code, message }, requestId }` envelope; no stack traces in responses (tested). |
+| Body limits | ✅ Implemented | JSON and URL-encoded bodies capped at 1 MB. |
+| Proxy awareness | ✅ Implemented | `trust proxy` is set to 1 hop so client IPs (rate limiting, logs) are correct behind the reverse proxy. |
+| Rate limiting (§11) | ❌ **Not implemented** | No rate-limit middleware exists yet. Phase 1 task; in-memory limiter is acceptable for the planned single instance. |
+| CSRF (§10.4) | ❌ **Not implemented** | No session cookie exists yet (auth not started), so there is nothing to protect yet. The design below must land **with** auth, not after it. |
+| Auth/session controls (§4) | ⏳ Not started | Better Auth is a Phase 1 task; guards `requireAuth` / `requireActiveUser` / `requireRole` / branch scope are not yet in the codebase. |
+| Webhook signature validation (§7) | ⏳ Not started | SSLCommerz IPN arrives in Phase 5. |
+
+### 17.2 What Phase 1 must add (design agreed for single-origin)
+
+1. **Rate limiting** — insert a limiter (e.g. `express-rate-limit`) after CORS and before the routers, keyed on `req.ip` (already proxy-aware). Apply the surface table in §11: strict limits on sign-in/sign-up/reset, moderate on public tracking/quote, generous on authenticated operator/admin traffic. Fail-open on store errors, log rejections, and keep it in-memory until a second instance exists.
+2. **Origin validation / CSRF** — for a single-origin deployment the layered posture is:
+   - session cookie with `SameSite=Lax` (blocks cross-site POST/PUT/PATCH/DELETE cookie sends),
+   - Better Auth's own origin checks,
+   - plus an explicit middleware that rejects state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) whose `Origin` header, when present, is not in the allow-list — `Referer` as fallback. CORS is **not** the CSRF defence (it does not constrain non-browser clients), so this check is defence-in-depth, not redundancy.
+   - Webhooks stay exempt from CSRF but must use signature validation (§7.1).
+3. **Cookie security (when auth lands)** — `HttpOnly`; `Secure` in production; `SameSite=Lax`; scoped to the API path; sensible expiry; revoke on logout and on password reset/suspension (§4.2/§4.3). No tokens in `localStorage`.
+4. **Middleware integration points** — the agreed insertion order in `src/app.ts`:
+   `requestId → helmet → cors → [rate limiter] → requestLogger → body parsers → [Better Auth at its required mount path] → /api/v1 routers (guards mounted per route, not globally) → notFound → globalErrorHandler`.
+   Guards belong on routes: public endpoints (`/health`, `/public/*`) stay open; everything else declares `requireAuth` + role/branch scope explicitly.
+5. **Immediate suspension** — status check in `requireActiveUser` plus session revocation, so a suspended user's existing session dies on the next request (§4.3).
+
+### 17.3 Verdict
+
+**Ready to start Phase 1 auth:** headers, CORS allow-list, fail-closed env validation, logging/request IDs, error envelope and body limits are implemented and verified in the running server, and the middleware order has defined slots for rate limiting, Better Auth and route guards.
+
+**Not yet secure for launch:** rate limiting, CSRF/origin checks, cookie policy and the auth guards are Phase 1 work — none of them exist in the code today, which is expected because authentication has not started. The §15 acceptance checklist remains the launch gate; this review is a readiness checkpoint, not a sign-off.

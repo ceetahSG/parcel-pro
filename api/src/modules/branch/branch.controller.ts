@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { sendSuccess } from '../../lib/response.js';
+import { sendSuccess } from '../../utils/response.js';
 import { branchService } from './branch.service.js';
 
 const getAllBranches = async (

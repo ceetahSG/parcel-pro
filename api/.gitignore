@@ -10,6 +10,9 @@ coverage/
 .env.*
 !.env.example
 
+# local migration backups (contain DB documents — never commit)
+backups/
+
 # logs and editor/OS noise
 *.log
 .DS_Store

@@ -1,8 +1,33 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
+import type { Request, Response } from 'express';
+import env from '../config/env.js';
+import { API_VERSION } from '../constants/index.js';
+import { sendSuccess } from '../utils/response.js';
+import { AuthRoutes } from '../modules/auth/auth.route.js';
 import { BranchRoutes } from '../modules/branch/branch.route.js';
+import { AdminUserRoutes, MeRoutes } from '../modules/user/user.route.js';
 
 const router = Router();
 
+/**
+ * GET /api/v1/health — API, database and environment status.
+ * Contains no secrets, connection strings or system details beyond the
+ * environment name (docs/api-design.md §3.1).
+ */
+router.get('/health', (_req: Request, res: Response) => {
+  sendSuccess(res, {
+    status: 'ok',
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    environment: env.NODE_ENV,
+    version: API_VERSION,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+router.use('/auth', AuthRoutes);
+router.use('/me', MeRoutes);
+router.use('/admin', AdminUserRoutes);
 router.use('/public/branches', BranchRoutes);
 
 export default router;

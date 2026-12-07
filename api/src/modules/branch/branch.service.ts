@@ -1,4 +1,4 @@
-import { AppError } from '../../lib/errors.js';
+import { AppError } from '../../utils/errors.js';
 import type { IBranch } from './branch.interface.js';
 import { Branch } from './branch.model.js';
 

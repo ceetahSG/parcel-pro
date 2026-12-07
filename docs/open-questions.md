@@ -540,3 +540,142 @@ These are already documented in [requirements-analysis.md](./requirements-analys
 | Phase 8 | Q-23, Q-28, Q-29, Q-35 |
 
 The team can proceed with proposed defaults only when the client explicitly accepts them. Until then, the affected phase is not considered approved.
+
+> **Review note (2026-12-06):** §9 lists Q-17, Q-27 and Q-29 as Phase 1 blockers, but their individual entries in §4/§6 say Phase 4/6, Phase 8 and Phase 8. The reconciled position is in §10.3 below. No entry in §9 has been changed without a decision.
+
+---
+
+## 10. Pre-Phase-1 review (2026-12-06)
+
+Review of Q-41–Q-44 and every question currently listed as blocking Phase 1. For each: the impact of leaving it unanswered, the realistic choices, a recommended default, and whether it genuinely blocks. **Nothing in this section is approved** — a default becomes a requirement only when recorded in §7 with a named decision-maker and date.
+
+### 10.1 Q-41–Q-44 (follow-ups on the original schema)
+
+#### Q-41 — Parcel category taxonomy
+
+| | |
+|---|---|
+| **Impact if unanswered** | `parcels.category` cannot be validated, filtered or reported on; a free-text field invites inconsistent values. No effect on pricing (the design never prices by category) and no effect on Phases 0–2. |
+| **Choices** | (a) fixed enum of allowed values; (b) free text; (c) drop the field. |
+| **Recommended default** | (a) optional enum — `DOCUMENT`, `PARCEL`, `FRAGILE`, `ELECTRONICS`, `APPAREL`, `FOOD`, `OTHER` — no pricing, prohibited-item or handling effects. Confirm the exact list with the client before Phase 3 validation/UI. |
+| **Blocking status** | **Not blocking Phase 1.** Blocks Phase 3 only (booking validation and UI). [database-design.md](./database-design.md#53-parcels) already stores it as "controlled taxonomy pending Q-41". |
+
+#### Q-42 — `employeeId` format, uniqueness and scope
+
+| | |
+|---|---|
+| **Impact if unanswered** | The `users` schema and its indexes are built in Phase 1. Without a format, "required for staff" cannot be enforced, but the field and a **unique sparse** index can safely exist while optional for everyone. A wrongly-guessed uniqueness rule (e.g. required for all users) would break customer signup or staff rehiring. |
+| **Choices** | (a) optional for customers, required for staff once HR gives a format, unique sparse; (b) omit the field until HR defines it; (c) required for all users (not recommended). |
+| **Recommended default** | (a) — optional for `CUSTOMER`, required for `OPERATOR`/`ADMIN` only once the format is confirmed, unique sparse, uppercase/trimmed, 2–30 chars, never displayed to customers. |
+| **Blocking status** | **Partially blocking Phase 1.** The Phase 1 schema/index decision can proceed on the default (field optional, sparse unique index). The "required for staff" rule is only enforced when the format is known — needed by Phase 6 (admin user management), not before. |
+
+#### Q-43 — SSLCommerz identifier mapping and `transactionId` semantics
+
+| | |
+|---|---|
+| **Impact if unanswered** | The type question is already settled (`payments.transactionId` stays `String`). What remains is which gateway values are persisted where (`tran_id`, `bank_tran_id`, `val_id`, card type/brand, risk level). Affects the payment API shape and reconciliation reports. |
+| **Choices** | (a) `transactionId` = our merchant `tran_id`, gateway extras nested under `gateway.*`; (b) `transactionId` = bank/gateway ID; (c) separate internal reference plus both gateway IDs. |
+| **Recommended default** | (a) — `transactionId` = generated merchant `tran_id` (String, unique sparse, `null` for COD); `gateway.validationId` = `val_id`; `gateway.bankTransactionId` = `bank_tran_id`; also store card type/brand, risk level, gateway amount/currency/status. Confirm against the SSLCommerz integration in Phase 5. |
+| **Blocking status** | **Not blocking Phase 1.** Blocks Phase 5 only. |
+
+#### Q-44 — Declared value, liability and cap
+
+| | |
+|---|---|
+| **Impact if unanswered** | `declaredValuePoisha` is optional in the proposed schema, so booking can be built without an answer. What is undefined is whether it is ever required, whether it changes the fee, and whether a cap exists. |
+| **Choices** | (a) optional, liability reference only, no pricing effect, cap agreed later; (b) required at booking; (c) affects pricing (would change the fee engine). |
+| **Recommended default** | (a) — optional `declaredValuePoisha` (≥ 0), liability reference only, never affects `deliveryFeePoisha`/`totalDuePoisha`; claims workflow stays out of scope (Q-40). |
+| **Blocking status** | **Not blocking Phase 1.** Blocks Phase 3 (booking form) only. |
+
+### 10.2 Questions listed as blocking Phase 1
+
+#### Q-14 — Email verification policy
+
+| | |
+|---|---|
+| **Impact if unanswered** | Better Auth's `emailVerification` behaviour, the signup flow and the password-reset story are configured in Phase 1. Wrong assumption ⇒ rework of the signup/reset flows and possible deliverability cost. |
+| **Choices** | (a) verification optional for customers, required for staff; (b) required for everyone; (c) disabled for everyone. |
+| **Recommended default** | (a) — reset still works for unverified customers (delivery channel must be confirmed, see Q-20); staff must verify. Revisit if abuse appears. |
+| **Blocking status** | **Blocking** — must be explicitly accepted before the Phase 1 auth configuration is coded. |
+
+#### Q-16 — Operator credential provisioning
+
+| | |
+|---|---|
+| **Impact if unanswered** | Determines how Admin creates operators in Phase 1 (invite link vs temporary password vs in-person) and how much of Q-20 (email provider) is on the critical path. |
+| **Choices** | (a) one-time invite/reset link emailed to the operator, forced password change; (b) temporary password delivered out-of-band by Admin; (c) in-person handover. |
+| **Recommended default** | (a) with (b) as documented fallback when email is unavailable. |
+| **Blocking status** | **Blocking** — the operator provisioning flow is a Phase 1 deliverable. |
+
+#### Q-17 — Branch deactivation and assigned operators
+
+| | |
+|---|---|
+| **Impact if unanswered** | Phase 1 builds the branch `status` field and the `branchId`-scoped operator guard. Without a rule, "what does `INACTIVE` mean for a logged-in operator?" is ambiguous — the security-relevant half of the question. The in-flight-parcel half only matters from Phase 4. |
+| **Choices** | (a) deactivation blocks new bookings/assignments; operators may log in but cannot act for that branch; Admin reassigns; no auto-cancel; (b) operators of an inactive branch cannot log in at all; (c) auto-reassign/auto-cancel. |
+| **Recommended default** | (a). |
+| **Blocking status** | **Partially blocking** — the access-control half must be accepted before Phase 1 guards are written; the parcel-reassignment half belongs to Phase 4 (see §10.3). |
+
+#### Q-21 — Profile image storage
+
+| | |
+|---|---|
+| **Impact if unanswered** | Phase 1 does not need image *upload*: Better Auth's `image` field can hold the Google-provided URL only. Only an upload feature (Phase 7) needs a provider decision. |
+| **Choices** | (a) no upload in Phase 1/7 scope until a provider is chosen; (b) Cloudinary signed uploads; (c) S3 signed uploads. |
+| **Recommended default** | (a) for Phase 1 — store a URL only, no file uploads; decide the provider before Phase 7 (Cloudinary or S3, signed/controlled uploads, JPEG/PNG/WebP, ≤ 2 MB, re-encoded, no SVG). |
+| **Blocking status** | **Not genuinely blocking Phase 1** if the "no upload yet" scope is stated explicitly; otherwise listed as blocking. Recommend an explicit deferral decision (see §10.3). |
+
+#### Q-27 — Application-level PII encryption
+
+| | |
+|---|---|
+| **Impact if unanswered** | No Phase 1 code depends on it: schema, search and masking are all compatible with Atlas encryption at rest plus API masking. If field-level encryption were later required, search/reporting would be redesigned — which is why it must be consciously deferred, not ignored. |
+| **Choices** | (a) Atlas encryption at rest + least privilege + API masking; (b) application-level field encryption for phone/address. |
+| **Recommended default** | (a). |
+| **Blocking status** | **Not blocking Phase 1 code.** Needs an explicit acceptance of the default; recommend keeping it tracked as Phase 8 hardening (see §10.3). |
+
+#### Q-29 — Database hardening for immutable history
+
+| | |
+|---|---|
+| **Impact if unanswered** | `tracking_histories` is not created until Phase 3, and Phase 1 already commits to application-level immutability (no update/delete routes, model guards, transactions). A DB-level append-only role is an operational hardening step, not a Phase 1 prerequisite. |
+| **Choices** | (a) application-level immutability now, restricted DB role later; (b) DB-level append-only role from the start. |
+| **Recommended default** | (a). |
+| **Blocking status** | **Not blocking Phase 1 code.** Accept the default now; track the restricted role as Phase 8 (see §10.3). |
+
+#### Q-31 — Email change, phone verification and uniqueness
+
+| | |
+|---|---|
+| **Impact if unanswered** | The `users` schema and the Phase 1 profile-update endpoint need to know: can email change, is phone unique/verified? Wrong guess ⇒ index and endpoint rework. |
+| **Choices** | (a) no email change in Phase 1; phone optional, validated, not unique, not verified; (b) email change with re-verification; (c) phone unique and/or verified. |
+| **Recommended default** | (a). |
+| **Blocking status** | **Blocking** (schema/profile contract) — but cheap to accept: the default requires no extra infrastructure. |
+
+#### Q-42 — `employeeId` (Phase 1 listing)
+
+Covered in §10.1 — the Phase 1 schema/index decision proceeds on the default; the staff-required rule waits for the HR format (Phase 6).
+
+### 10.3 Reconciliation of the Phase 1 blocking list
+
+| Question | Listed in §9 as | Individual entry says | Recommended reconciled position |
+|---|---|---|---|
+| Q-14 | Phase 1 | Phase 1 | Keep — blocking. |
+| Q-16 | Phase 1 | Phase 1/6 | Keep — blocking (operator provisioning is Phase 1). |
+| Q-17 | Phase 1 | Phase 4/6 | **Split:** access-control meaning of branch `status` blocks Phase 1; in-flight parcel reassignment is Phase 4. |
+| Q-21 | Phase 1 | Phase 1/7 | **Conditional:** blocking only if profile-image upload is in Phase 1 scope; otherwise explicitly defer to Phase 7 ("URL only" in Phase 1). |
+| Q-27 | Phase 1 | Phase 8 | **Reclassify to Phase 8** after the default (a) is accepted; no Phase 1 code depends on it. |
+| Q-29 | Phase 1 | Phase 8 | **Reclassify to Phase 8** after the default (a) is accepted; `tracking_histories` starts in Phase 3. |
+| Q-31 | Phase 1 | Phase 1/7 | Keep — blocking for the schema/profile contract. |
+| Q-42 | Phase 1 | Phase 1/6 | Keep — schema/index decision needed in Phase 1; staff-required rule at Phase 6. |
+
+**Decisions needed from the client before Phase 1 coding starts (minimum):**
+
+1. Q-14 default (a) — email verification policy.
+2. Q-16 default (a) — operator invite link + forced change.
+3. Q-17 default (a) — meaning of branch deactivation (access-control half).
+4. Q-31 default (a) — no email change; phone optional/not unique/not verified.
+5. Q-42 default (a) — `employeeId` optional, unique sparse.
+6. Explicit deferral or acceptance for Q-21, Q-27, Q-29 (per the table above).
+
+Everything else in this review can proceed on the proposed defaults without blocking Phase 1.
