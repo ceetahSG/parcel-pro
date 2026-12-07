@@ -1,19 +1,22 @@
 import type { Metadata } from "next";
-import { EndpointPlaceholder } from "@/components/dashboard/endpoint-placeholder";
+import { BookingForm } from "@/components/booking/booking-form";
+import { requireServerAuth } from "@/lib/auth-server";
 
 export const metadata: Metadata = {
   title: "Book a Parcel",
+  description:
+    "Send a new parcel: sender and receiver details, branch selection and a live delivery charge.",
 };
 
-export default function BookParcelPage() {
+/**
+ * Protected customer route. The server-side guard is the authoritative check
+ * (fresh session + account status + role against the API); the Express API
+ * independently re-enforces CUSTOMER on every booking request.
+ */
+export default async function BookParcelPage() {
+  const { user } = await requireServerAuth(["CUSTOMER"]);
+
   return (
-    <div className="space-y-4">
-      <EndpointPlaceholder
-        title="Parcel booking"
-        description="Sender/receiver details, addresses, weight and charge preview, then payment — the full booking flow will live here."
-        endpoint="POST /api/v1/parcels"
-        note="Out of scope for Stage 6 (dashboards only). The contract exists in docs/api-design.md §3.3 and requires an Idempotency-Key. No booking form is stubbed with fake submission."
-      />
-    </div>
+    <BookingForm user={{ name: user.name, phone: user.phone }} />
   );
 }

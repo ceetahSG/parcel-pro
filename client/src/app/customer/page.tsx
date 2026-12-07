@@ -68,7 +68,7 @@ async function CustomerDashboardContent() {
           {
             href: "/customer/book",
             label: "Book a Parcel",
-            description: "Send a new parcel — booking flow ships in Phase 2.",
+            description: "Send a new parcel with a live delivery charge.",
             icon: Package,
           },
           {

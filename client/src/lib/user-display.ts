@@ -20,6 +20,12 @@ export interface PublicBranch {
   /** Legacy key still present in dev data until the branch migration runs. */
   address?: string;
   phone?: string;
+  /**
+   * Branch status (`ACTIVE` | `INACTIVE`); always present — Mongoose applies
+   * the schema default when hydrating pre-existing documents. Only `ACTIVE`
+   * branches may be selected for quotes/bookings (database-design §5.2).
+   */
+  status?: string;
 }
 
 export const branchDisplayName = (branch: PublicBranch): string =>
