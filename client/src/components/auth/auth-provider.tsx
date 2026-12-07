@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { apiFetch, ApiClientError } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import type { AuthSessionMeta, AuthUser } from "@/lib/auth-types";
@@ -27,7 +27,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { data: betterAuthSession, isPending } = authClient.useSession();
   const router = useRouter();
-  const pathname = usePathname();
+  // No usePathname here on purpose: a root-layout URL read can't be
+  // prerendered and would fail instant-navigation validation for every
+  // dynamic route. The current path is only needed inside browser-only
+  // callbacks below, where `window.location` is available.
 
   const [verifiedState, setVerifiedState] = useState<{
     sessionId: string;
@@ -63,11 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         inactiveMessage: inactiveMsg,
       });
 
-      if (inactiveMsg && pathname !== "/account-suspended") {
+      if (inactiveMsg && window.location.pathname !== "/account-suspended") {
         router.replace("/account-suspended");
       }
     }
-  }, [betterAuthSessionId, pathname, router]);
+  }, [betterAuthSessionId, router]);
 
   useEffect(() => {
     if (isPending || !hasBetterAuthUser) {
@@ -103,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           inactiveMessage: inactiveMsg,
         });
 
-        if (inactiveMsg && pathname !== "/account-suspended") {
+        if (inactiveMsg && window.location.pathname !== "/account-suspended") {
           router.replace("/account-suspended");
         }
       }
@@ -114,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [betterAuthSessionId, hasBetterAuthUser, isPending, pathname, router]);
+  }, [betterAuthSessionId, hasBetterAuthUser, isPending, router]);
 
   const isVerifyingCurrent =
     hasBetterAuthUser && verifiedState?.sessionId !== betterAuthSessionId;

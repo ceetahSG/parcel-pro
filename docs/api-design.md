@@ -164,7 +164,7 @@ Rules:
 | GET | `/api/v1/payments/:id` | Customer (owner) | Own payment status/detail |
 | POST | `/api/v1/payments/:id/sync` | Customer (owner) | Ask server to re-check gateway status; rate-limited; never trusts client state |
 
-**Stage 9 (2026-12-07):** `POST /api/v1/parcels`, `GET /api/v1/parcels` and `GET /api/v1/parcels/:id` are implemented (contracts in §5.2–§5.4). All other rows in this table remain future stages.
+**Stage 9 (2026-12-07):** `POST /api/v1/parcels`, `GET /api/v1/parcels` and `GET /api/v1/parcels/:id` are implemented (contracts in §5.2–§5.4). **Stage 11 (2026-12-07):** `GET /api/v1/parcels/:id/tracking` (owner timeline, §5.4). All other rows in this table remain future stages.
 
 ### 3.4 Operator
 
@@ -445,7 +445,9 @@ For prepaid, `paymentStatus` is `UNPAID` and the client initiates payment separa
 - Owner only.
 - Returns ordered timeline with event/status/time/branch public info; no internal notes or `locationText`.
 
-**Implementation (Stage 9, 2026-12-07):** `GET /api/v1/parcels/:id` is live — owner only, scoped by the session customer, so another customer's parcel is indistinguishable from a missing one (`404 NOT_FOUND`, never `403`; no existence leak). It returns the documented detail set (parties with normalised phones, weight and billable weight, fee breakdown, `pricing` snapshot with `ruleId`/`ruleVersion`, branch summaries, operational counters and cancellation fields) and omits `clientRequestId`, `clientRequestHash`, `customerId` and `cancelledByUserId`. `GET /api/v1/parcels/:id/tracking` is **not implemented yet** — the customer timeline belongs to a later stage.
+**Implementation (Stage 9, 2026-12-07):** `GET /api/v1/parcels/:id` is live — owner only, scoped by the session customer, so another customer's parcel is indistinguishable from a missing one (`404 NOT_FOUND`, never `403`; no existence leak). It returns the documented detail set (parties with normalised phones, weight and billable weight, fee breakdown, `pricing` snapshot with `ruleId`/`ruleVersion`, branch summaries, operational counters and cancellation fields) and omits `clientRequestId`, `clientRequestHash`, `customerId` and `cancelledByUserId`.
+
+**Implementation (Stage 11, 2026-12-07):** `GET /api/v1/parcels/:id/tracking` is live — same guard and param validation as the detail route; ownership is established first, so a foreign, malformed or unknown id resolves exactly like the detail route (`401` unauthenticated, `403` non-customer, `400` malformed, `404` otherwise) before any history row is read. Response: `{ parcelId, trackingId, status, items[] }`, each item `{ sequence, eventType, status, occurredAt, branch, failureReason }` sorted oldest first (`occurredAt` ascending, `_id` as tiebreaker). Timestamps are UTC ISO 8601 — clients render Asia/Dhaka. The projection excludes `actorUserId`, `actorRole`, `requestId`, `attemptNo`, `locationText` and the internal `note` (§5.4 "no internal notes"); `failureReason` is a customer-relevant enum shown for failed deliveries. A parcel with no history rows returns `items: []` — the UI shows an empty state and never fabricates events.
 
 ### 5.5 Cancel booking
 

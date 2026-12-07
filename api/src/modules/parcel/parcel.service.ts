@@ -92,6 +92,12 @@ export interface BookingRepo {
     customerId: string,
     filters: { status?: ParcelStatus; page: number; limit: number },
   ): Promise<{ items: ParcelRecord[]; total: number }>;
+  /**
+   * History rows for one parcel, oldest first. The caller must have
+   * established ownership with `getOwnParcel` first — the history table has
+   * no customerId of its own.
+   */
+  listTimelineEvents(parcelId: string): Promise<TrackingHistoryRecord[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +301,16 @@ const defaultBookingRepo: BookingRepo = {
     // typed `_id`; every result document has one at runtime.
     return { items: items as unknown as ParcelRecord[], total };
   },
+  listTimelineEvents: async (parcelId) => {
+    // `occurredAt` is the business time of the event; `_id` is the stable
+    // tiebreaker so concurrent events keep a deterministic order.
+    const events = await TrackingHistory.find({ parcelId })
+      .sort({ occurredAt: 1, _id: 1 })
+      .select('eventType toStatus occurredAt branchSnapshot failureReason')
+      .lean()
+      .exec();
+    return events as unknown as TrackingHistoryRecord[];
+  },
 };
 
 /**
@@ -365,6 +381,45 @@ const toBookingResponse = (
   estimatedDeliveryDate: iso(parcel.estimatedDeliveryDate),
   createdAt: new Date(parcel.createdAt).toISOString(),
 });
+
+/**
+ * Customer-safe projection of a tracking-history row. Actor identity, role,
+ * request IDs, the private `locationText` and internal operational notes
+ * stay on the server — the owner only gets what the documented timeline
+ * shows: what happened, when, where and any customer-relevant failure
+ * reason (docs/api-design.md §3.3, §5.4).
+ */
+export interface TrackingHistoryRecord {
+  eventType: ITrackingHistory['eventType'];
+  toStatus: ITrackingHistory['toStatus'];
+  /** Server time when the event occurred (UTC). */
+  occurredAt: Date;
+  branchSnapshot: ITrackingHistory['branchSnapshot'];
+  failureReason: ITrackingHistory['failureReason'];
+}
+
+export interface TrackingEventResponse {
+  /** 1-based position in the timeline (oldest first). */
+  sequence: number;
+  eventType: string;
+  /** Parcel status after this event. */
+  status: string;
+  /** UTC instant, ISO 8601 — clients render it in Asia/Dhaka. */
+  occurredAt: string;
+  /** Branch captured at event time; null for pre-drop-off events. */
+  branch: { name: string; area: string; district: string } | null;
+  /** Set for DELIVERY_FAILED events (customer-relevant failure reason). */
+  failureReason: string | null;
+}
+
+export interface TrackingTimelineResponse {
+  parcelId: string;
+  trackingId: string;
+  /** Current parcel status, so the header can show it without a second call. */
+  status: string;
+  /** Oldest first; empty when the parcel has no history rows. */
+  items: TrackingEventResponse[];
+}
 
 export interface ParcelSummaryRow {
   id: string;
@@ -757,8 +812,40 @@ export const getOwnParcel = async (
   return toParcelDetail(parcel, origin, destination);
 };
 
+/**
+ * Own-parcel tracking timeline (docs/api-design.md §3.3). Ownership is
+ * established first — a foreign or unknown parcel id is a 404 before any
+ * history row is read, so the timeline never becomes an existence oracle.
+ */
+export const getOwnTimeline = async (
+  userId: string,
+  parcelId: string,
+  repo: BookingRepo = testRepoOverride ?? defaultBookingRepo,
+): Promise<TrackingTimelineResponse> => {
+  const parcel = await repo.getOwnParcel(userId, parcelId);
+  if (!parcel) {
+    throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Parcel not found.');
+  }
+
+  const events = await repo.listTimelineEvents(String(parcel._id));
+  return {
+    parcelId: String(parcel._id),
+    trackingId: parcel.trackingId,
+    status: parcel.status,
+    items: events.map((event, index) => ({
+      sequence: index + 1,
+      eventType: event.eventType,
+      status: event.toStatus,
+      occurredAt: event.occurredAt.toISOString(),
+      branch: event.branchSnapshot,
+      failureReason: event.failureReason,
+    })),
+  };
+};
+
 export const parcelService = {
   createBooking,
   listOwnParcels,
   getOwnParcel,
+  getOwnTimeline,
 };

@@ -13,6 +13,7 @@ import type {
   CreateParcelInput,
   NewHistoryData,
   ParcelRecord,
+  TrackingTimelineResponse,
 } from '../src/modules/parcel/parcel.service.ts';
 import type { PricingDeps, QuotableRule } from '../src/modules/pricing/pricing.service.ts';
 
@@ -217,6 +218,25 @@ describe('customer parcel booking (Stage 9)', async () => {
         const offset = (filters.page - 1) * filters.limit;
         return { items: sorted.slice(offset, offset + filters.limit), total: matched.length };
       },
+      // Same contract as Mongo: oldest first, ties resolved by insertion
+      // order (Array#sort is stable), projection limited to the DTO fields.
+      listTimelineEvents: async (parcelId) =>
+        store.histories
+          .filter((event) => String(event.parcelId) === parcelId)
+          .map((event, index) => ({ event, index }))
+          .sort(
+            (a, b) =>
+              a.event.occurredAt.getTime() - b.event.occurredAt.getTime() ||
+              a.index - b.index,
+          )
+          .map(({ event }) => ({
+            eventType: event.eventType,
+            toStatus: event.toStatus,
+            occurredAt: event.occurredAt,
+            branchSnapshot: event.branchSnapshot,
+            note: event.note,
+            failureReason: event.failureReason,
+          })),
     };
 
     return { repo, store, rules, flags, origin, destination, inactive };
@@ -1036,6 +1056,179 @@ describe('customer parcel booking (Stage 9)', async () => {
       401,
       'UNAUTHENTICATED',
     );
+  });
+
+  // -------------------------------------------------------------------------
+  // Tracking timeline (Stage 11)
+  // -------------------------------------------------------------------------
+
+  it('returns the owner timeline oldest-first with customer-safe fields', async () => {
+    const customer = await signUpCustomer('timeline@parcel.test');
+    const bookRes = await bookParcel(customer.cookie, validBookingBody(), randomUUID());
+    const bookBody = (await bookRes.json()) as { data: { id: string; trackingId: string } };
+    const parcel = fake.store.parcels[0];
+
+    // Stage 9 already wrote the BOOKED row; add two later events so the
+    // timeline has multiple entries (BOOKED → IN_TRANSIT → DELIVERY_FAILED).
+    // Times are anchored to the real BOOKED timestamp so ordering is stable.
+    const bookedAt = fake.store.histories[0].occurredAt;
+    fake.store.histories.push(
+      {
+        parcelId: parcel._id,
+        eventType: 'DISPATCHED',
+        fromStatus: 'BOOKED',
+        toStatus: 'IN_TRANSIT',
+        branchId: new Types.ObjectId(fake.origin.id),
+        fromBranchId: new Types.ObjectId(fake.origin.id),
+        toBranchId: null,
+        branchSnapshot: { name: 'Dhanmondi Hub', area: 'Dhanmondi', district: 'Dhaka' },
+        locationText: 'private operational text',
+        actorUserId: new Types.ObjectId(),
+        actorRole: 'OPERATOR',
+        failureReason: null,
+        // Internal operational note: must never reach the customer.
+        note: 'Internal ops note — must not be exposed',
+        attemptNo: null,
+        occurredAt: new Date(bookedAt.getTime() + 60_000),
+        requestId: 'req-timeline-1',
+      },
+      {
+        parcelId: parcel._id,
+        eventType: 'DELIVERY_FAILED',
+        fromStatus: 'OUT_FOR_DELIVERY',
+        toStatus: 'DELIVERY_FAILED',
+        branchId: new Types.ObjectId(fake.origin.id),
+        fromBranchId: new Types.ObjectId(fake.origin.id),
+        toBranchId: null,
+        branchSnapshot: null,
+        locationText: null,
+        actorUserId: null,
+        actorRole: 'SYSTEM',
+        failureReason: 'WRONG_ADDRESS',
+        note: null,
+        attemptNo: 1,
+        occurredAt: new Date(bookedAt.getTime() + 120_000),
+        requestId: null,
+      },
+    );
+    parcel.status = 'DELIVERY_FAILED';
+
+    const res = await fetch(`${baseUrl}/api/v1/parcels/${bookBody.data.id}/tracking`, {
+      headers: { cookie: customer.cookie },
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { success: boolean; data: TrackingTimelineResponse };
+    assert.equal(body.success, true);
+    assert.equal(body.data.parcelId, bookBody.data.id);
+    assert.equal(body.data.trackingId, bookBody.data.trackingId);
+    assert.equal(body.data.status, 'DELIVERY_FAILED');
+
+    const items = body.data.items;
+    assert.equal(items.length, 3);
+    assert.deepEqual(
+      items.map((event) => event.status),
+      ['BOOKED', 'IN_TRANSIT', 'DELIVERY_FAILED'],
+    );
+    assert.deepEqual(items.map((event) => event.sequence), [1, 2, 3]);
+    assert.deepEqual(
+      items.map((event) => event.eventType),
+      ['BOOKED', 'DISPATCHED', 'DELIVERY_FAILED'],
+    );
+
+    // UTC ISO instants, strictly ascending (the client renders Asia/Dhaka).
+    const times = items.map((event) => Date.parse(event.occurredAt));
+    assert.deepEqual(times, [...times].sort((a, b) => a - b));
+    assert.ok(Number.isFinite(times[0]));
+    assert.equal(items[0].occurredAt.slice(-1), 'Z');
+    assert.equal(items[0].branch, null, 'BOOKED happens before drop-off');
+    assert.equal(items[0].failureReason, null);
+    assert.equal(items[1].branch?.name, 'Dhanmondi Hub');
+    assert.equal(items[1].branch?.district, 'Dhaka');
+    assert.equal(items[1].failureReason, null);
+    assert.equal(items[2].branch, null);
+    assert.equal(items[2].failureReason, 'WRONG_ADDRESS');
+
+    // Owner-scoped projection: no actor identity, roles, request IDs, the
+    // private locationText or internal notes ever leave the API
+    // (docs/api-design.md §5.4: "no internal notes or locationText").
+    const event = items[1] as unknown as Record<string, unknown>;
+    for (const forbidden of [
+      'actorUserId',
+      'actorRole',
+      'requestId',
+      'locationText',
+      'note',
+      'notes',
+      'branchId',
+      'fromStatus',
+      'attemptNo',
+    ]) {
+      assert.equal(forbidden in event, false, `${forbidden} must never be returned`);
+    }
+    assert.equal('customerId' in body.data, false);
+    assert.equal('clientRequestId' in body.data, false);
+  });
+
+  it('returns an empty timeline when the parcel has no history rows', async () => {
+    const customer = await signUpCustomer('no-history@parcel.test');
+    const bookRes = await bookParcel(customer.cookie, validBookingBody(), randomUUID());
+    const bookBody = (await bookRes.json()) as { data: { id: string } };
+
+    // Data-integrity edge: the UI must handle a parcel with zero events
+    // without inventing any (docs/api-design.md §3.3).
+    fake.store.histories = [];
+
+    const res = await fetch(`${baseUrl}/api/v1/parcels/${bookBody.data.id}/tracking`, {
+      headers: { cookie: customer.cookie },
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { data: TrackingTimelineResponse };
+    assert.deepEqual(body.data.items, []);
+    assert.equal(body.data.status, 'BOOKED');
+    assert.equal(body.data.trackingId.length > 0, true);
+  });
+
+  it('never exposes a foreign, malformed or unauthenticated timeline', async () => {
+    const owner = await signUpCustomer('timeline-owner@parcel.test');
+    const stranger = await signUpCustomer('timeline-stranger@parcel.test');
+    const bookRes = await bookParcel(owner.cookie, validBookingBody(), randomUUID());
+    const bookBody = (await bookRes.json()) as { data: { id: string } };
+    const timelineUrl = `${baseUrl}/api/v1/parcels/${bookBody.data.id}/tracking`;
+
+    // Another customer's parcel: 404, indistinguishable from missing.
+    await expectError(
+      await fetch(timelineUrl, { headers: { cookie: stranger.cookie } }),
+      404,
+      'NOT_FOUND',
+    );
+    // No session at all.
+    await expectError(await fetch(timelineUrl), 401, 'UNAUTHENTICATED');
+    // Non-customer roles are rejected before any data access.
+    const adminCookie = await provisionAndSignIn('timeline-admin@parcel.test', USER_ROLES.ADMIN);
+    await expectError(
+      await fetch(timelineUrl, { headers: { cookie: adminCookie } }),
+      403,
+      'FORBIDDEN',
+    );
+    // Malformed id fails validation; unknown id is a 404.
+    await expectError(
+      await fetch(`${baseUrl}/api/v1/parcels/not-an-id/tracking`, {
+        headers: { cookie: owner.cookie },
+      }),
+      400,
+      'VALIDATION_ERROR',
+    );
+    await expectError(
+      await fetch(`${baseUrl}/api/v1/parcels/${new Types.ObjectId().toString()}/tracking`, {
+        headers: { cookie: owner.cookie },
+      }),
+      404,
+      'NOT_FOUND',
+    );
+
+    // The owner still gets theirs.
+    const ownerRes = await fetch(timelineUrl, { headers: { cookie: owner.cookie } });
+    assert.equal(ownerRes.status, 200);
   });
 
   // -------------------------------------------------------------------------

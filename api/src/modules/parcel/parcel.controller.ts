@@ -76,8 +76,19 @@ const getParcelById = async (req: Request, res: Response, next: NextFunction): P
   }
 };
 
+const getTimeline = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const user = requireSessionUser(req);
+    const timeline = await parcelService.getOwnTimeline(user.id, req.params.id as string);
+    sendSuccess(res, timeline);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const parcelController = {
   createParcel,
   listParcels,
   getParcelById,
+  getTimeline,
 };

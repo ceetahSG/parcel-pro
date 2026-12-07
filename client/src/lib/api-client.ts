@@ -48,6 +48,19 @@ const getApiBaseUrl = (): string => {
 };
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { data } = await apiFetchWithMeta<T>(path, init);
+  return data;
+}
+
+/**
+ * Same as `apiFetch` but keeps the envelope's `meta` block (pagination) and
+ * `requestId`. Added for the paginated parcel list; existing callers keep
+ * using `apiFetch`.
+ */
+export async function apiFetchWithMeta<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ data: T; meta?: Record<string, unknown>; requestId?: string }> {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${getApiBaseUrl()}${normalizedPath}`;
 
@@ -78,5 +91,5 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     );
   }
 
-  return payload.data;
+  return { data: payload.data, meta: payload.meta, requestId: payload.requestId };
 }

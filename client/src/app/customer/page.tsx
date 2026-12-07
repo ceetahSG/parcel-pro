@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   title: "Customer Dashboard",
 };
 
-const PARCEL_ENDPOINT_HINT = "Parcel API not available yet (Phase 2).";
+const PARCEL_ENDPOINT_HINT = "Not counted here — see My Parcels.";
 
 async function CustomerDashboardContent() {
   const { user } = await requireServerAuth(["CUSTOMER"]);
@@ -58,9 +58,9 @@ async function CustomerDashboardContent() {
 
       <EndpointPlaceholder
         title="Recent parcels"
-        description="Your latest bookings and their current statuses will appear here as a list."
+        description="Open My Parcels to browse every booking with its current status."
         endpoint="GET /api/v1/parcels"
-        note="Contract exists in docs/api-design.md §3.3 but the endpoint is not built yet. Stage 6 ships dashboards only — no fabricated parcel data is shown."
+        note="The owner-scoped list is live at /customer/parcels (filters + pagination). Per-status counts aren't computed on this dashboard yet, so the summary cards stay blank rather than showing fabricated numbers."
       />
 
       <QuickActions
@@ -80,7 +80,7 @@ async function CustomerDashboardContent() {
           {
             href: "/customer/parcels",
             label: "View All Parcels",
-            description: "Full history with filters — endpoint pending Phase 2.",
+            description: "Full history with status filters and pagination.",
             icon: Truck,
           },
         ]}

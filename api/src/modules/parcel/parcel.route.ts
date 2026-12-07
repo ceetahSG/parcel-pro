@@ -39,6 +39,17 @@ router.get(
   parcelController.getParcelById,
 );
 
+// Owner-scoped tracking timeline (docs/api-design.md §3.3/§5.4). Same guard
+// and param validation as the detail route; ownership is enforced inside the
+// service (404 before any history row is read).
+router.get(
+  '/:id/tracking',
+  ...requireAuthenticated,
+  requireRole(USER_ROLES.CUSTOMER),
+  validate({ params: parcelIdParamSchema }),
+  parcelController.getTimeline,
+);
+
 // GET /:id/tracking, POST /:id/cancel and payment routes are intentionally
 // not registered — timeline, cancellation and payments belong to later stages.
 
