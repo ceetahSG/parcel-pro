@@ -680,3 +680,36 @@ Covered in §10.1 — the Phase 1 schema/index decision proceeds on the default;
 6. Explicit deferral or acceptance for Q-21, Q-27, Q-29 (per the table above).
 
 Everything else in this review can proceed on the proposed defaults without blocking Phase 1.
+
+---
+
+## 11. Stage 7 model decisions and documented stops (2026-12-07)
+
+Stage 7 implemented the parcel domain models (`parcels`, `tracking_histories`, `payments`, `payment_events`, `pricing_rules`) with indexes, validation and tests. This section records the technical choices made inside that work and the points where implementation **stopped** because a business decision is still open. Full implementation detail: [database-design.md §11.4](./database-design.md#114-parcel-domain-models--implementation-status-2026-12-07-stage-7).
+
+### 11.1 Technical decisions taken (no business rule invented)
+
+| # | Decision | Rationale |
+|---|---|---|
+| T1 | Nullable unique fields (`payments.transactionId`, `payments.idempotencyKey`, `payments.gateway.validationId`) use **partial unique indexes with `$type: 'string'`** instead of the documented "unique sparse". | Sparse indexes still index explicit `null`s; every payment stores `transactionId: null` by default, so a second COD payment would collide. Same intent, safe with nullable fields. |
+| T2 | `billableWeightKg` and `totalDuePoisha` are **recomputed on every validation** from the documented formulas; invalid cross-field combinations are **rejected** via `invalidate()`, never silently repaired. | The formulas and rules are documented in database-design §5.3; silent repair would mask buggy callers. |
+| T3 | `payment_events` append-only **except one guarded update** limited to `processingStatus`/`result`/`error`/`processedAt`; deletes always rejected. | database-design §5.6 explicitly asks to "document the choice" — this is that choice. Replays are absorbed by the unique `providerEventId` index instead of row edits. |
+| T4 | Tracking-history append-only is enforced by Mongoose middleware on every update/delete op (query and document context), verified to throw **without a DB connection**. | §5.4 requirement; DB-level hardening stays Q-29 (client decision). Caveat documented: `bulkWrite` bypasses middleware, so services must never bulk-write history. |
+| T5 | Phone setter normalises to `+8801XXXXXXXXX`; invalid input is left trimmed so the path `match` produces a clear validation error instead of a setter crash. | database-design §8.3 normalisation rule. |
+| T6 | The §5.3 `currentBranchId` semantics table is enforced at schema level (CANCELLED left unconstrained, exactly as documented). | The table is explicit in the docs; the state machine still owns all *transitions*. |
+
+### 11.2 Stopped — decisions required before these can be completed
+
+| Item | Question | What was built instead |
+|---|---|---|
+| Parcel `category` enum | **Q-41** | Free-text `category` (max 50 chars, nullable, no pricing effect). No enum invented. |
+| `declaredValuePoisha` cap | **Q-44** | Integer ≥ 0 only; no cap enforced. |
+| `pricingRules.maxWeightGrams` value | **Q-04** | Field required (integer ≥ 1); no value chosen and **no seed document created**. |
+| Pricing seed rates / Dhaka definition | **Q-01/Q-02/Q-04** | No `pricing_rules` documents written at all — seeding is an explicit data change requiring approval (§11.1 seed list). |
+| Tracking ID exact format | **Q-25** | Uppercase alphanumeric groups with hyphens, 6–64 chars; generation logic deferred to the booking API (Phase 2). |
+| Which SSLCommerz identifier fills `transactionId` | **Q-43** (String type already settled) | Field is String + unique-partial; presence enforced for PREPAID payments, mapping left open. |
+| State-machine transition rules / admin cancellation set | **§6 state machine, Q-11** | Schema enforces only the documented cross-field rules; transitions will use status-predicate conditional updates in Phase 2/3. |
+| Weight vs active rule; fee snapshot equals rule calculation; `DELIVERED ⇒ COD paid` | Booking/delivery-time checks | Not schema-enforceable without a DB read — the booking and delivery services must enforce them. |
+| `audit_logs` model | database-design §5.8 (recommended, not launch-blocking) | Not created — out of Stage 7 scope. |
+
+**Verification note:** 72/72 tests pass (`api/tests/parcel-models.test.ts` adds 39 DB-free tests covering valid/invalid documents, duplicate-ID index declarations, invalid weights/money, missing references, append-only enforcement and payment/pricing uniqueness). No database connection is opened by the test suite, and no index or document was written to any environment in this stage.

@@ -85,6 +85,21 @@
 
 ---
 
+### 1.4 Domain model foundation (Stage 7, 2026-12-07)
+
+No parcel, payment or pricing **endpoints** exist yet — Stage 7 delivered the database foundation only (booking APIs are explicitly out of scope for that stage). The registered surface is unchanged: system health, Better Auth (`/api/auth/*`), `GET/PATCH /api/v1/me`, `/api/v1/admin/users*`, and `GET /api/v1/public/branches[/:branchCode]`.
+
+What the future endpoints in §3.3–§3.5 are built on, now implemented:
+
+- Mongoose models for `parcels`, `tracking_histories`, `payments`, `payment_events` and `pricing_rules` with the full index plan, enums and cross-field validation — documented in [database-design.md §11.4](./database-design.md#114-parcel-domain-models--implementation-status-2026-12-07-stage-7).
+- Machine-readable enums are exported from `api/src/constants/index.ts` (`PARCEL_STATUSES`, `PAYMENT_STATUSES`, `DELIVERY_FAILURE_REASONS`, …) so controllers and Zod schemas share one source of truth with the models.
+- Two-layer validation (§1 convention): Zod parses every request body/query/param; Mongoose independently rejects invalid writes from any code path (including scripts).
+- Tracking history and gateway events are append-only at the model level; payment uniqueness (one successful payment per parcel/kind) is guaranteed by a partial unique index, so duplicate-payment protection does not depend on application checks.
+
+The endpoint contracts in §5.2 (book a parcel), §5.6 (initiate payment) and §5.10 (operator actions) remain **designs only** until their phases are implemented.
+
+---
+
 ## 2. Authentication endpoints (Better Auth)
 
 Better Auth owns these routes. Exact names can vary slightly by version; verify against the installed version and document the final paths.

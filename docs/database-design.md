@@ -850,6 +850,39 @@ Backups created by the script live in `api/backups/` and are git-ignored (they c
 - Build indexes before launch; monitor index build impact.
 - Ensure unique indexes exist **before** opening bookings/payments.
 
+### 11.4 Parcel domain models — implementation status (2026-12-07, Stage 7)
+
+The schema above is now implemented as Mongoose models. **No booking, delivery, payment or branch-operation APIs exist yet** (Stage 7 is models + tests only), and **no database connection was opened**: nothing in the running API imports these models yet, so no index has been built against any environment.
+
+| Collection | Model | Files |
+|---|---|---|
+| `parcels` | `Parcel` | `api/src/modules/parcel/parcel.model.ts`, `parcel.interface.ts` |
+| `tracking_histories` | `TrackingHistory` | `api/src/modules/tracking/trackingHistory.model.ts`, `trackingHistory.interface.ts` |
+| `payments` | `Payment` | `api/src/modules/payment/payment.model.ts`, `payment.interface.ts` |
+| `payment_events` | `PaymentEvent` | `api/src/modules/payment/paymentEvent.model.ts` |
+| `pricing_rules` | `PricingRule` | `api/src/modules/pricing/pricingRule.model.ts`, `pricingRule.interface.ts` |
+| `audit_logs` | — | **Not created.** §5.8 is recommended, not launch-blocking; out of Stage 7 scope. |
+
+Shared enums live in `api/src/constants/index.ts` (`PARCEL_STATUSES`, `PARCEL_PAYMENT_STATUSES`, `PAYMENT_KINDS`, `PAYMENT_METHODS`, `PAYMENT_STATUSES`, `DELIVERY_FAILURE_REASONS`, `TRACKING_EVENT_TYPES`, `ACTOR_ROLES`, payment-event enums).
+
+**Indexes.** Exactly the §7 plan for these collections, with three notes:
+
+- **Optional indexes skipped:** `parcels.category` (taxonomy pending Q-41) and `parcels.receiver.phone` (privacy trade-off, Q-30).
+- **"Unique sparse" → partial unique `$type: 'string'`** for `payments.transactionId`, `payments.idempotencyKey` and `payments.gateway.validationId`. A sparse index still indexes *explicit* `null`s (every payment stores `transactionId: null` by default), so the second COD payment would collide. The partial form implements the documented intent — "at most one non-null value" — safely with nullable fields.
+- **`tracking_histories` has no `updatedAt`** (`timestamps: { createdAt: true, updatedAt: false }`), consistent with append-only rows.
+
+**Validation enforced at the schema layer** (Zod remains the request layer — §8.1):
+
+- Integer poisha and integer grams everywhere (`integerValidator` in `api/src/utils/validation.ts`), with `min` bounds; negative/fractional money and weight rejected.
+- Enums for every documented status/kind/method/event/actor/reason; phones normalised to `+8801XXXXXXXXX` by a setter; Tracking IDs uppercased (pattern deliberately loose — format is Q-25); `clientRequestId` must be a UUID; `transactionId` is a **String**, never ObjectId (§5.5).
+- Documented derivations recomputed on every validation: `billableWeightKg = max(1, ceil(weightGrams / 1000))` and `totalDuePoisha = deliveryFeePoisha + codProductAmountPoisha`.
+- Cross-field rules from §5.3/§5.4/§5.5 are **rejected, never silently repaired**: PREPAID ⇒ COD amount 0; `CANCELLED ⇒ cancelledAt`; `DELIVERED ⇒ deliveredAt`; `DELIVERY_FAILED ⇒ lastFailureReason`; the `currentBranchId` semantics table (BOOKED/IN_TRANSIT null; RECEIVED_AT_ORIGIN = origin; destination-side statuses = destination; CANCELLED unconstrained); DISPATCHED ⇒ from/to branch; COD ⇒ collector fields + collected ≥ due + no gateway data; PREPAID ⇒ gateway `transactionId` + `gateway` present + no cash fields; `PAID ⇒ paidAt`; refund details ⇒ `REFUND_PENDING|REFUNDED`.
+- **Append-only:** `TrackingHistory` rejects `updateOne`, `updateMany`, `findOneAndUpdate`, `replaceOne`, `findOneAndReplace`, `deleteOne`, `deleteMany`, `findOneAndDelete` at the model level (query *and* document context) — verified to throw **without a database connection**. `PaymentEvent` is append-only except one guarded update limited to `processingStatus`/`result`/`error`/`processedAt` (the §5.6 documented choice); deletes are always rejected and replays are absorbed by the unique `providerEventId` index.
+
+**Deliberately not enforced in the schema** (service layer, later phases): state-machine transition rules (§6) — enforced with status-predicate conditional updates in Phase 2/3; `weightGrams` against the active rule's `maxWeightGrams` and fee-snapshot-equals-rule-calculation — booking-time checks that need a rule read; `DELIVERED ⇒ successful COD payment exists` — cross-collection, enforced in the delivery transaction; branch/customer existence and active status — services resolve references before writes (§8.4).
+
+**Caveats:** Mongoose `bulkWrite` does not run middleware — services must never `bulkWrite` history/event rows; DB-level hardening (read-only role or collection validator) remains the Q-29 client decision. See [open-questions.md §11](./open-questions.md#11-stage-7-model-decisions-and-documented-stops-2026-12-07) for the full list of stops (Q-04/Q-25/Q-41/Q-43/Q-44) and the decisions taken.
+
 ---
 
 ## 12. Summary of recommended changes

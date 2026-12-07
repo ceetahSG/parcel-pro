@@ -58,6 +58,21 @@ export const objectIdStringSchema = z
   });
 
 /**
+ * Mongoose path validator: value must be an integer.
+ * Used for every money (poisha) and weight (grams) path so fractional or
+ * non-numeric values can never be stored (docs/database-design.md §8).
+ * Null/undefined pass through: nullable paths are covered by their own
+ * `required` rules, and Mongoose's built-in `min` skips null as well.
+ */
+export const integerValidator = (message = 'Value must be an integer.') => ({
+  validator: (value: unknown): boolean =>
+    value === null ||
+    value === undefined ||
+    (typeof value === 'number' && Number.isInteger(value)),
+  message,
+});
+
+/**
  * Checks whether an arbitrary payload contains MongoDB operator keys (`$`-prefixed
  * or dotted keys) at any nesting depth so raw operator injection is rejected.
  */
