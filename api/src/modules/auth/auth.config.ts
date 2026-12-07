@@ -238,6 +238,15 @@ export const createAuthInstance = (
         secure: isProduction,
       },
       trustedProxyHeaders: true,
+      database: {
+        // Better Auth's default id generator emits 32-char alphanumeric ids,
+        // which the API's ObjectId param validation (userIdParamSchema)
+        // rejects. The MongoDB adapter already yields ObjectId hex ids in
+        // production; pinning that strategy globally keeps every adapter —
+        // including the in-memory test adapter — aligned with the production
+        // id format.
+        generateId: () => new mongoose.Types.ObjectId().toString(),
+      },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -288,7 +297,13 @@ export const createAuthInstance = (
 
             // Public HTTP flows (email signup or Google OAuth) ALWAYS create
             // an active CUSTOMER with no branch or employee assignment.
-            if (context !== null) {
+            // `context` is the Better Auth endpoint context from AsyncLocalStorage:
+            // it is an object only while a Better Auth endpoint (sign-up, OAuth
+            // callback) is executing and `undefined` for internal provisioning
+            // (admin routes, seed script), so test truthiness — `undefined !== null`
+            // would misclassify every internal call as a public signup and demote
+            // the role to CUSTOMER.
+            if (context) {
               return {
                 data: {
                   ...user,
@@ -366,8 +381,10 @@ export const createAuthInstance = (
               }
             }
 
-            // Block any privileged field mutation from HTTP user-update flows.
-            if (context !== null) {
+            // Block any privileged field mutation from HTTP user-update flows
+            // (Better Auth endpoint context present; `undefined` for internal
+            // admin/service updates).
+            if (context) {
               for (const field of PRIVILEGED_INPUT_FIELDS) {
                 delete sanitized[field];
               }

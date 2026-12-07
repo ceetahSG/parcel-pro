@@ -98,10 +98,7 @@ export function BranchGrid() {
 
   if (state.status === "loading") {
     return (
-      <div
-        aria-hidden
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-      >
+      <div aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, index) => (
           <Skeleton key={index} className="h-32 rounded-xl" />
         ))}
@@ -138,7 +135,10 @@ export function BranchGrid() {
           >
             <div className="flex items-start justify-between gap-3">
               <span className="flex items-center gap-2 font-medium">
-                <Building2 aria-hidden className="size-4 text-muted-foreground" />
+                <Building2
+                  aria-hidden
+                  className="size-4 text-muted-foreground"
+                />
                 {displayName(branch)}
               </span>
               <Badge variant="secondary" className="font-mono text-[0.7rem]">

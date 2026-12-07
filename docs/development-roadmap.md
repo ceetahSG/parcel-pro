@@ -98,6 +98,8 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
 
 **Status note (2026-12-06):** Foundation items below are implemented and verified — TypeScript/ESLint/test harness, env validation (fail-closed in production), request ID + structured logging, helmet/CORS allow-list, Zod `validate`, `AppError` + global error handler, response envelope, 404 handler, health endpoints (lint, type-check, 22 tests and build green; `npm audit --omit=dev` clean). **Remaining:** rate limiting, Better Auth, guards, branch CRUD/admin, seeds, OpenAPI, and the branch data migration below.
 
+**Status note (2026-12-07):** Auth foundation merged (`af2651d` + review fixes): Better Auth at `/api/auth/*` (email/password; Google button gated on `GOOGLE_OAUTH_*` env), session cookies (`HttpOnly`/`SameSite=Lax`/`Secure` in production), guards (`requireAuth`/`requireActiveUser`/`requireRole`/branch scope), rate limiting, Origin/Referer rejection on state-changing requests, immediate suspension with session revocation, admin user/operator provisioning endpoints, `seed-admin` script, and the client auth pages (login/register/protected layouts). Verified 2026-12-07 — lint, type-check, **33/33 tests**, build, `npm audit` (0 vulnerabilities), live smoke (health, headers, error envelope, evil-origin 403, graceful shutdown). **Remaining in Phase 1:** branch CRUD/admin endpoints, password-reset email delivery (blocked on Q-20), OpenAPI/Postman collection, demo seeds, the branch field migration (**not executed** — approval required), and review of the two legacy `users` documents (no `role`/`accountStatus`).
+
 **Tasks**
 
 - Project setup: TypeScript strict, formatting/lint, test runner, folder structure, env validation.

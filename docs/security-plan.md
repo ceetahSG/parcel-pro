@@ -510,6 +510,8 @@ Controls:
 
 Where the controls above stand in the actual code, for the approved **single-origin** deployment (one production origin; API and frontend served from the same site). Every "verified" row was produced by running the stated check in this review; nothing else is claimed.
 
+**Refreshed 2026-12-07:** the auth foundation has since landed (commit `af2651d` plus review fixes). The rows below marked *(updated 2026-12-07)* were re-checked on that date; unmarked rows are as verified on 2026-12-06 (several are also covered by the automated tests).
+
 ### 17.1 Verified in the running API
 
 | Control | Status | Evidence |
@@ -522,12 +524,14 @@ Where the controls above stand in the actual code, for the approved **single-ori
 | Error handling | ✅ Implemented | Unknown routes return the `{ success: false, error: { code, message }, requestId }` envelope; no stack traces in responses (tested). |
 | Body limits | ✅ Implemented | JSON and URL-encoded bodies capped at 1 MB. |
 | Proxy awareness | ✅ Implemented | `trust proxy` is set to 1 hop so client IPs (rate limiting, logs) are correct behind the reverse proxy. |
-| Rate limiting (§11) | ❌ **Not implemented** | No rate-limit middleware exists yet. Phase 1 task; in-memory limiter is acceptable for the planned single instance. |
-| CSRF (§10.4) | ❌ **Not implemented** | No session cookie exists yet (auth not started), so there is nothing to protect yet. The design below must land **with** auth, not after it. |
-| Auth/session controls (§4) | ⏳ Not started | Better Auth is a Phase 1 task; guards `requireAuth` / `requireActiveUser` / `requireRole` / branch scope are not yet in the codebase. |
+| Rate limiting (§11) | ✅ **Implemented** *(updated 2026-12-07)* | `src/middlewares/rateLimit.ts`: `authRateLimiter` on `/api/auth/*` (20 state-changing/min, 120 GET/min; 1000 in tests) and `apiRateLimiter` on `/api/v1` (300/min; 2000 in tests), proxy-aware (`trust proxy = 1`), logging `rate_limit_exceeded` and returning the 429 `RATE_LIMITED` envelope, fail-open on store errors. Mounted in `app.ts` after CORS, before the routers. No automated test and not live-exercised in this review (limits intentionally not hit). |
+| CSRF (§10.4) | ✅ **Implemented — layered** *(updated 2026-12-07)* | `SameSite=Lax` + `HttpOnly` session cookies (`Secure` in production), Better Auth's own origin/CSRF checks (active whenever `NODE_ENV !== 'test'`), plus `src/middlewares/originCheck.ts` rejecting state-changing requests whose Origin is outside the allow-list. Live-verified 2026-12-07: `POST /api/auth/sign-in/email` with `Origin: https://evil.example` → 403 `FORBIDDEN` with a structured `origin_check_rejected` log; a disallowed origin also receives no `access-control-allow-origin` (`tests/app.test.ts`). |
+| Auth/session controls (§4) | ✅ **Implemented** *(updated 2026-12-07)* | Better Auth mounted at `/api/auth/*splat` before body parsers; guards `requireAuth` / `requireActiveUser` / `requireRole` / `requireOperatorBranchScope` in `src/middlewares/auth.ts`; immediate suspension = per-request status check + session revocation. `tests/auth.test.ts` covers registration, login, sessions, RBAC, operator/admin provisioning, suspension and branch scoping — full suite **33/33** on 2026-12-07. |
 | Webhook signature validation (§7) | ⏳ Not started | SSLCommerz IPN arrives in Phase 5. |
 
 ### 17.2 What Phase 1 must add (design agreed for single-origin)
+
+> **Status (2026-12-07):** all five items below have landed (`src/app.ts` middleware order, `src/middlewares/rateLimit.ts`, `src/middlewares/originCheck.ts`, `src/modules/auth/*`). This section is retained as the agreed design the implementation was built against.
 
 1. **Rate limiting** — insert a limiter (e.g. `express-rate-limit`) after CORS and before the routers, keyed on `req.ip` (already proxy-aware). Apply the surface table in §11: strict limits on sign-in/sign-up/reset, moderate on public tracking/quote, generous on authenticated operator/admin traffic. Fail-open on store errors, log rejections, and keep it in-memory until a second instance exists.
 2. **Origin validation / CSRF** — for a single-origin deployment the layered posture is:
@@ -543,6 +547,8 @@ Where the controls above stand in the actual code, for the approved **single-ori
 
 ### 17.3 Verdict
 
-**Ready to start Phase 1 auth:** headers, CORS allow-list, fail-closed env validation, logging/request IDs, error envelope and body limits are implemented and verified in the running server, and the middleware order has defined slots for rate limiting, Better Auth and route guards.
+**Refreshed 2026-12-07 (after the auth foundation landed).** Checks re-run on this date: lint, type-check, build, full test suite (**33/33**), `npm audit` (0 vulnerabilities, including dev), and a live smoke against the dev server — health endpoints (`/health`, `/health/ready`, `/api/v1/health`), Helmet headers, `x-request-id`, 404 error envelope, evil-origin rejection (403 + structured log), wrong-credential login (401), and graceful SIGTERM shutdown (`server_shutdown` → `mongo_disconnected`, port released).
 
-**Not yet secure for launch:** rate limiting, CSRF/origin checks, cookie policy and the auth guards are Phase 1 work — none of them exist in the code today, which is expected because authentication has not started. The §15 acceptance checklist remains the launch gate; this review is a readiness checkpoint, not a sign-off.
+**Ready for Phase 1 continuation:** headers, CORS allow-list, fail-closed env validation, logging/request IDs, error envelope, body limits, rate limiting, layered CSRF/origin checks, cookie policy, guards and immediate suspension are implemented and verified.
+
+**Still not a launch sign-off:** password reset waits on the Q-20 email provider, Google OAuth waits on client credentials, webhook signature validation is Phase 5, rate limiting has no automated test, and the §15 acceptance checklist remains the launch gate. Two legacy documents in the dev `users` collection carry no `role`/`accountStatus` and cannot pass `requireActiveUser` — review them (with approval) before Phase 1 user testing.

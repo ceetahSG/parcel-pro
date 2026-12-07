@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { ProtectedShell } from "@/components/layout/protected-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireServerAuth } from "@/lib/auth-server";
@@ -12,7 +13,7 @@ async function OperatorGuard({ children }: { children: ReactNode }) {
       title="Branch Operator Workspace"
       subtitle={`Signed in as ${user.name} · Branch-scoped access`}
     >
-      {children}
+      <DashboardShell user={user}>{children}</DashboardShell>
     </ProtectedShell>
   );
 }

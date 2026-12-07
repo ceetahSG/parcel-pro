@@ -11,7 +11,7 @@
     "start": "node dist/server.js",
     "type-check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "eslint .",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "NODE_ENV=test tsx --test tests/*.test.ts",
     "seed:admin": "tsx scripts/seed-admin.ts"
   },
   "keywords": [],
