@@ -233,6 +233,15 @@ Rules:
 - The server recalculates on booking. If the price changed since the displayed quote, return `409 PRICE_CHANGED` with the new quote.
 - Store the complete pricing snapshot; never recalculate historical fees from current rules.
 
+**Implementation (Stage 8, 2026-12-07):**
+
+- The formula above lives in `api/src/modules/pricing/pricing.service.ts` (`computeDeliveryFee`, a pure function; `quoteFee` adds rule/branch loading). Controllers contain no pricing arithmetic; the frontend has no prices hardcoded — `POST /api/v1/public/fee-quotes` is the single source of a quoted fee (docs/api-design.md §5.1).
+- All arithmetic is integer poisha × integer kilograms; money never passes through floating-point operations. `weightGrams` is integer grams; the billable-kg ceiling is derived once, so the exact-1 kg boundary (1000 g → 1 kg) cannot mis-round.
+- The formula's hardcoded free allowance `1` is generalised to the rule field `freeWeightKg` (identical for the documented seed value of 1) so the calculator stays rule-driven rather than hardcoded.
+- "Dhaka" comparisons read `dhakaDistrict` from the active rule and are case/whitespace-insensitive.
+- Branch mode resolves branch → district and rejects missing or non-`ACTIVE` branches with `400 BRANCH_UNAVAILABLE`; only the single active, already-effective rule is used — missing/conflicting/future rules fail `503 CONFIGURATION_ERROR` (§5.7), never a hardcoded fallback.
+- Every quote records `pricingRuleId` + `pricingRuleVersion` in its response so booking can snapshot the same rule/version.
+
 ### 5.5 Sender and receiver
 
 - Sender defaults from the customer profile but is stored as a per-parcel snapshot.
@@ -261,6 +270,8 @@ If origin = destination:
 | No active pricing rule | `503 CONFIGURATION_ERROR` |
 | Duplicate idempotency key | Return original parcel (idempotent) |
 | Price changed | `409 PRICE_CHANGED` with new quote |
+
+**Implementation status (Stage 8):** for the fee-quote endpoint (`POST /api/v1/public/fee-quotes`) the rows *Branch missing/inactive*, *Weight invalid/over limit* and *No active pricing rule* are **live** and verified by `api/tests/pricing.test.ts`. The remaining rows are booking/delivery-time rules and stay pending their phases (booking is not implemented in Stage 8).
 
 ---
 

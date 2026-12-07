@@ -713,3 +713,34 @@ Stage 7 implemented the parcel domain models (`parcels`, `tracking_histories`, `
 | `audit_logs` model | database-design §5.8 (recommended, not launch-blocking) | Not created — out of Stage 7 scope. |
 
 **Verification note:** 72/72 tests pass (`api/tests/parcel-models.test.ts` adds 39 DB-free tests covering valid/invalid documents, duplicate-ID index declarations, invalid weights/money, missing references, append-only enforcement and payment/pricing uniqueness). No database connection is opened by the test suite, and no index or document was written to any environment in this stage.
+
+---
+
+## 12. Stage 8 pricing engine decisions and documented stops (2026-12-07)
+
+Stage 8 implemented the delivery-fee calculator: `POST /api/v1/public/fee-quotes`, the pricing service, and 40 new tests (112/112 total). Endpoint contract: [api-design.md §5.1](./api-design.md#51-fee-quote). Formula: [business-workflows.md §5.4](./business-workflows.md#54-fee-calculation).
+
+### 12.1 Technical decisions taken (no business rule invented)
+
+| # | Decision | Rationale |
+|---|---|---|
+| T1 | The Branch model gained the **documented** `status: ACTIVE \| INACTIVE` field (database-design §5.2, default `ACTIVE`). | Required to reject inactive branches (task + §5.2 "only ACTIVE branches are selectable"). Already anticipated by the auth middleware's defensive `branch.status` check and existing test mocks. The default means pre-existing documents read as `ACTIVE` on hydration — **no data migration needed, no query filters changed**, so `GET /public/branches` and Stage 6 dashboards behave identically. |
+| T2 | The §5.4 formula's hardcoded free allowance `1` is generalised to the rule field `freeWeightKg`. | The field exists for exactly this purpose; identical output for the documented seed value (1). Keeps the calculator rule-driven instead of hardcoded. |
+| T3 | District comparison is case/whitespace-insensitive; "Dhaka" is read from the rule's `dhakaDistrict`. | Presentation casing must never change a price; no hardcoded Dhaka literal (Q-01/Q-02 stay open). |
+| T4 | The service exposes a `PricingDeps` repository seam (branch lookup + active-rule lookup); the controller uses the MongoDB defaults. | Keeps all pricing tests DB-free (no local mongod; no DB writes) while production code paths are unchanged. |
+| T5 | Check order: weight sanity → active rule (`503`) → branches (`400`) → fee calc incl. weight-vs-max (`400`). | Mirrors the documented booking sequence (§5.2 steps 2–3); malformed input is rejected before any I/O. |
+| T6 | The Zod schema is `.strict()`. | api-design §5.1: "Do not accept a client-supplied price" — unknown keys (e.g. `deliveryFeePoisha`) are rejected outright. |
+| T7 | The quote response adds `pricingRuleId` next to the documented `pricingRuleVersion`. | The stage requires recording which rule/version produced the charge; a strict superset of the documented contract. |
+
+### 12.2 Stopped — decisions required before these can be completed
+
+| Item | Question | What was built instead |
+|---|---|---|
+| **Seeding the pricing rule** (৳60 / ৳120 / ৳20, free 1 kg) | **Q-01 / Q-02 / Q-04** | **No `pricing_rules` document was written.** The rates live only in the (unseeded) rule fields, so the endpoint correctly returns `503 CONFIGURATION_ERROR` until a rule is created. Seeding is an explicit data change awaiting client approval — notably `maxWeightGrams` (Q-04, proposed `30000`). |
+| District taxonomy / formal Dhaka definition | **Q-01 / Q-02** | `dhakaDistrict` is read from the rule (default `"Dhaka"`); no district list or division enum invented. |
+| Branch `division`, `location`, `email`, `deactivatedAt` fields and the documented `{status, division, district}` index | database-design §5.2 | Not added — outside Stage 8 scope (documented gap). No index needed for quoting: branch lookups are by `_id`. |
+| Filtering `GET /api/v1/public/branches` to `ACTIVE` only | api-design §3.2 ("Active branches") | **Deliberately not changed.** A server-side `{status: 'ACTIVE'}` query would exclude pre-existing documents that predate the field (MongoDB matches only stored values; the Mongoose default applies at hydration, not in queries) — branches would vanish from the public list until a backfill migration runs. Needs its own approval alongside the field backfill. |
+| Booking flow (authoritative recalculation, `409 PRICE_CHANGED`, `pricing` snapshot write) | Phase 2 | Not implemented — Stage 8 is quote-only. The quote already returns `pricingRuleId`/`pricingRuleVersion` for the future snapshot. |
+| Frontend booking form / fee widget | Phase 2 | Not built (out of scope). The existing `client/src/lib/api-client.ts` `apiFetch` helper already covers calling the endpoint when the form arrives — no new client helper was needed. |
+
+**Verification note:** `api` lint, type-check and build are green; **112/112 tests pass** (40 new in `api/tests/pricing.test.ts`, DB-free via injected repository fakes). No documents were written to any collection: `parcels`, `tracking_histories`, `payments` and `payment_events` remain absent, and `pricing_rules` exists with the documented §7 index plan but **0 documents** (created by the documented dev `autoIndex` behaviour when the route was registered — `db.ts`, database-design §11.3; production runs with `autoIndex` off).

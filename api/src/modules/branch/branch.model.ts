@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { BRANCH_STATUSES } from '../../constants/index.js';
 import type { IBranch } from './branch.interface.js';
 
 const branchSchema = new Schema<IBranch>(
@@ -47,6 +48,18 @@ const branchSchema = new Schema<IBranch>(
       trim: true,
       minlength: 11,
       maxlength: 20,
+    },
+    // docs/database-design.md §5.2: only ACTIVE branches are selectable for
+    // quotes/bookings. Default keeps pre-existing documents (which predate
+    // this field) readable as ACTIVE without a data migration; deactivation
+    // is a soft, explicit write. Documented `{ status, division, district }`
+    // index is not created because `division` does not exist on this model
+    // yet (known gap, see docs/open-questions.md §12).
+    status: {
+      type: String,
+      required: true,
+      enum: Object.values(BRANCH_STATUSES),
+      default: BRANCH_STATUSES.ACTIVE,
     },
   },
   {

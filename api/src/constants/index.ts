@@ -34,6 +34,21 @@ export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 /** API version segment used in every versioned path. */
 export const API_VERSION = 'v1';
 
+/**
+ * Branch status (docs/database-design.md §5.2). Only ACTIVE branches are
+ * selectable for quotes, bookings and operator assignment; deactivation is
+ * soft and references remain valid.
+ */
+export const BRANCH_STATUSES = {
+  ACTIVE: 'ACTIVE',
+  INACTIVE: 'INACTIVE',
+} as const;
+
+export type BranchStatus = (typeof BRANCH_STATUSES)[keyof typeof BRANCH_STATUSES];
+
+/** Single supported currency; all money fields are integer poisha. */
+export const DEFAULT_CURRENCY = 'BDT';
+
 /** Application user roles (docs/database-design.md §5.1). */
 export const USER_ROLES = {
   CUSTOMER: 'CUSTOMER',

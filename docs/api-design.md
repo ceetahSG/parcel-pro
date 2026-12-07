@@ -87,7 +87,7 @@
 
 ### 1.4 Domain model foundation (Stage 7, 2026-12-07)
 
-No parcel, payment or pricing **endpoints** exist yet — Stage 7 delivered the database foundation only (booking APIs are explicitly out of scope for that stage). The registered surface is unchanged: system health, Better Auth (`/api/auth/*`), `GET/PATCH /api/v1/me`, `/api/v1/admin/users*`, and `GET /api/v1/public/branches[/:branchCode]`.
+No parcel, payment or booking **endpoints** exist yet — Stage 7 delivered the database foundation only (booking APIs are explicitly out of scope for that stage). The registered surface is: system health, Better Auth (`/api/auth/*`), `GET/PATCH /api/v1/me`, `/api/v1/admin/users*`, `GET /api/v1/public/branches[/:branchCode]`, and — since Stage 8 — `POST /api/v1/public/fee-quotes` (the read-only delivery-fee calculator, §5.1).
 
 What the future endpoints in §3.3–§3.5 are built on, now implemented:
 
@@ -294,6 +294,24 @@ Response:
   "requestId": "req_..."
 }
 ```
+
+**Implemented (Stage 8, 2026-12-07).** The endpoint is live and read-only — it never creates a parcel, payment or history row. Implementation: `api/src/modules/pricing/` (`pricing.route.ts` → `pricing.validation.ts` → thin `pricing.controller.ts` → `pricing.service.ts`), so all pricing logic lives in the service, never in the controller.
+
+Notes on the implementation:
+
+- **Response addition:** `data.pricingRuleId` (String of the rule `_id`) is returned alongside `pricingRuleVersion`, so callers can record exactly which rule/version produced a quote (the parcel `pricing` snapshot stores both at booking).
+- **Error mapping** (all through the standard envelope):
+
+  | Condition | Response |
+  |---|---|
+  | Missing/non-integer/unknown field, both input modes mixed, unpaired origin/destination, client-supplied price (`.strict()`) | `400 VALIDATION_ERROR` with per-field details |
+  | `weightGrams < 1`, fractional at the service layer, or `> activeRule.maxWeightGrams` | `400 INVALID_WEIGHT` |
+  | Branch missing or not `ACTIVE` | `400 BRANCH_UNAVAILABLE` (field names the offending side) |
+  | No active rule, conflicting active rules, or rule not yet `effectiveFrom <= now` | `503 CONFIGURATION_ERROR` — never a silent fallback to hardcoded prices |
+
+- **Weight bounds:** Zod enforces integer type at the route; the service enforces the business range (positive, within the active rule's max) so direct service callers get identical behaviour.
+- **District comparison** is case/whitespace-insensitive, and "Dhaka" is read from the active rule's `dhakaDistrict` — never hardcoded (Q-01/Q-02 remain open for the district taxonomy).
+- **Contract tests:** `api/tests/pricing.test.ts` covers the §5.4 example table, both input modes, all error rows above (DB-free via injected repository fakes) plus route-boundary HTTP tests.
 
 ### 5.2 Book a parcel
 
