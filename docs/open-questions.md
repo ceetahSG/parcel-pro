@@ -500,6 +500,7 @@ Record client decisions here as they are made. Do not mark a question `ACCEPTED`
 | ID | Decision | Decided by | Date | Impacted docs |
 |---|---|---|---|---|
 | Q0 | Original collection/attribute list supplied and field-by-field comparison completed. | Client | 2026-12-06 | database-design.md, open-questions.md, README.md, requirements-analysis.md |
+| D1 | Frontend UI is built with **shadcn/ui** on Next.js (App Router) + TypeScript + Tailwind CSS; components are copied into `client/src/components/ui/` and extended via the shadcn CLI. | Project owner | 2026-12-07 | requirements-analysis.md, system-architecture.md, development-roadmap.md, README.md |
 
 ---
 

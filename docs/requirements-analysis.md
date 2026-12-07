@@ -316,6 +316,20 @@ Never allowed publicly:
 | NFR-10 | Maintainability | Small team can operate it | Modular Express structure, TypeScript strict, Zod validation, tests, documented env/setup |
 | NFR-11 | Compatibility | Responsive website (not native app) | Current Chrome/Safari/Firefox mobile and desktop; no native-only features |
 | NFR-12 | Accessibility | Basic inclusive use | Semantic forms, labels, keyboard navigation, sufficient contrast (target WCAG 2.1 AA where practical) |
+| NFR-13 | UI consistency | One component library and one set of design tokens across the public site and all three portals | shadcn/ui primitives in `client/src/components/ui/`, Tailwind tokens in `client/src/app/globals.css`; no one-off reimplementations of common controls (see §7.1) |
+
+### 7.1 Frontend UI stack decision (recorded 2026-12-07)
+
+The web application is built with **Next.js (App Router) + TypeScript + Tailwind CSS, using shadcn/ui as the component library.** This is a project decision by the owner; it does not change any functional requirement or phase.
+
+| Aspect | Position |
+|---|---|
+| Component library | **shadcn/ui.** Components are copied into `client/src/components/ui/` and owned by this repository — reviewed, edited and versioned with the app rather than pulled as an opaque runtime dependency. |
+| Adding components | New primitives (table, dialog, toast, tabs, …) are added on demand with the shadcn CLI (`npx shadcn add …`) so every portal shares the same building blocks. |
+| Styling | Tailwind CSS with the tokens defined in `client/src/app/globals.css`. Components are customised by editing the copied source, not by stacking wrapper styles. |
+| Accessibility | shadcn/ui primitives supply labels, focus states and keyboard behaviour that support NFR-12; any custom component must meet the same bar. |
+| Scope | Public site, customer portal, operator portal and admin portal — one design system for all four actors (supports NFR-03 and NFR-13). |
+| Effect on plan | No change to scope, phases or acceptance criteria. The Phase 7 design-system task builds on the components already in the repo; server-side authorisation and validation are unaffected by the UI library. |
 
 ---
 

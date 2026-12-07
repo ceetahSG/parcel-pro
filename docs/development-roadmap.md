@@ -440,7 +440,7 @@ Dates will be set after Phase 0, when the client answers the blocking questions 
 
 **Tasks**
 
-- Design system: Tailwind tokens, shadcn/ui components, layout, navigation, form patterns.
+- Design system: Tailwind tokens, shadcn/ui components (shared primitives in `client/src/components/ui/`, new ones added with `npx shadcn add`), layout, navigation, form patterns.
 - Shared API client: envelope handling, cookies, error mapping, request IDs, auth redirects.
 - Public site:
   - landing page, coverage/branches, fee calculator, tracking search/result, password reset.

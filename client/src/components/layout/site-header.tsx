@@ -51,8 +51,26 @@ export function SiteHeader() {
           </Link>
 
           <nav className="hidden items-center gap-4 text-sm text-muted-foreground sm:flex">
-            <Link href="/" className="transition-colors hover:text-foreground">
-              Home
+            <Link href="/track" className="transition-colors hover:text-foreground">
+              Track
+            </Link>
+            <Link
+              href="/#features"
+              className="transition-colors hover:text-foreground"
+            >
+              Features
+            </Link>
+            <Link
+              href="/#how-it-works"
+              className="transition-colors hover:text-foreground"
+            >
+              How it works
+            </Link>
+            <Link
+              href="/#branches"
+              className="transition-colors hover:text-foreground"
+            >
+              Branches
             </Link>
             {isAuthenticated && user && (
               <>

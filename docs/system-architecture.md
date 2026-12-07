@@ -17,7 +17,7 @@
 
 ### 1.1 Recommended shape
 
-- **Next.js App Router** — public site, customer portal, operator portal, admin portal. Server components for initial data where useful; client components for interactive forms and dashboards.
+- **Next.js App Router** — public site, customer portal, operator portal, admin portal. Server components for initial data where useful; client components for interactive forms and dashboards. UI primitives come from **shadcn/ui** (copied into `client/src/components/ui/`) styled with Tailwind CSS tokens (see [requirements-analysis.md §7.1](./requirements-analysis.md#71-frontend-ui-stack-decision-recorded-2026-12-07)).
 - **Express + TypeScript API** — all business logic, REST endpoints, Better Auth handler, payment webhooks.
 - **MongoDB** — single primary datastore; replica set for transactions.
 - **Better Auth** — runs inside the Express API, using the same MongoDB.
@@ -132,7 +132,7 @@ api/src/
   app.ts / server.ts
 ```
 
-The Next.js App Router application lives in `client/` at the repository root. In development it proxies `/api/*` to Express so the browser sees one origin; in production the reverse proxy routes `/api/*` to the API.
+The Next.js App Router application lives in `client/` at the repository root. In development it proxies `/api/*` to Express so the browser sees one origin; in production the reverse proxy routes `/api/*` to the API. The UI component layer is **shadcn/ui**: shared primitives live in `client/src/components/ui/`, feature components in `client/src/components/<feature>/`, and design tokens in `client/src/app/globals.css`.
 
 Principles:
 

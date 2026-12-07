@@ -35,6 +35,7 @@ The original brief is preserved at [`reference/ParcelPro-Client-Project-Brief.pd
 - **The original schema is the baseline.** Every original collection and attribute is reconciled in `database-design.md`, with no silent removals.
 - **Public tracking uses a separate, allow-listed projection.** It never returns the parcel document directly.
 - **Suspension is enforced on every authenticated request**, not only at login.
+- **shadcn/ui is the frontend component library** (decision D1 in [open-questions.md](./open-questions.md#7-decisions-log)). Shared UI primitives live in `client/src/components/ui/`, styled with Tailwind tokens; the public site and every portal are built from the same components (see [requirements-analysis.md §7.1](./requirements-analysis.md#71-frontend-ui-stack-decision-recorded-2026-12-07)).
 
 ## Original schema reconciliation
 
@@ -47,7 +48,7 @@ Audited on **2026-12-06**. The approved architecture is unchanged; this is what 
 | Path | State |
 |---|---|
 | `api/` | Express + TypeScript + Mongoose backend foundation. Env validation, request IDs, request logging, CORS/helmet, body limits, health checks (`/health`, `/health/ready`, `/api/v1/health`), the response/error envelope, Zod validation middleware, ESLint, a `node:test` suite and a corrected read-only public branch module exist. Better Auth, users, parcels, payments, tracking, pricing and admin routes are **not** implemented yet. |
-| `client/` | Next.js App Router shell (ParcelPro metadata only) with a development proxy for `/api/*`. No feature screens yet. |
+| `client/` | Next.js App Router app with a development proxy for `/api/*`, auth screens (login, register, profile, suspension), role shells and the public landing page (navbar, hero Tracking ID search, static sections, branches list, footer), all built from **shadcn/ui** primitives in `client/src/components/ui/`. Fee calculator, public tracking result, booking and the portal dashboards are **not** implemented yet. |
 | `docs/` | This planning set. |
 
 - The API exposes `GET /health` (liveness), `GET /health/ready` (readiness), `GET /api/v1/health` (API/database/environment status) and the public branch endpoints `GET /api/v1/public/branches` and `GET /api/v1/public/branches/:branchCode`.
