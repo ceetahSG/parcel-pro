@@ -703,6 +703,7 @@ Definitions must be documented in the API/UI so different screens do not disagre
 
 | View | Query semantics |
 |---|---|
+| Awaiting reception | `originBranchId = branch` AND status `BOOKED` |
 | At branch now | `currentBranchId = branch` AND status in `[RECEIVED_AT_ORIGIN, RECEIVED_AT_DESTINATION, DELIVERY_FAILED]` |
 | Incoming | `destinationBranchId = branch` AND status `IN_TRANSIT` |
 | Booked here | `originBranchId = branch` (all statuses; can filter) |

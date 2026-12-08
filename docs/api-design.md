@@ -173,7 +173,7 @@ All operator routes derive the branch from the session user; the client never su
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/operator/dashboard` | Operator | Branch counts and COD collected |
-| GET | `/api/v1/operator/parcels` | Operator | Branch-scoped list; `view=at_branch\|incoming\|booked_here\|destined_here`; filters/pagination |
+| GET | `/api/v1/operator/parcels` | Operator | Branch-scoped list; `view=at_branch\|incoming\|booked_here\|destined_here\|awaiting_reception\|out_for_delivery\|failed`; filters/pagination |
 | GET | `/api/v1/operator/parcels/:id` | Operator (branch) | Full operational detail, including receiver contact for delivery |
 | POST | `/api/v1/operator/parcels/:id/receive-origin` | Operator (origin) | `BOOKED → RECEIVED_AT_ORIGIN` |
 | POST | `/api/v1/operator/parcels/:id/dispatch` | Operator (origin/current) | `RECEIVED_AT_ORIGIN → IN_TRANSIT` |
@@ -540,6 +540,7 @@ On already paid:
   "data": {
     "branch": { "id": "65f1...", "code": "DHK-01", "name": "Motijheel Branch" },
     "counts": {
+      "awaitingReception": 6,
       "atBranchNow": 14,
       "incoming": 3,
       "readyToSend": 8,
@@ -560,7 +561,7 @@ On already paid:
 
 ### 5.9 Operator parcel list
 
-`GET /api/v1/operator/parcels?view=incoming&search=&page=1&limit=20&sort=-createdAt`
+`GET /api/v1/operator/parcels?view=incoming&search=&page=1&limit=20&sort=createdAt:desc`
 
 Allowed `view`:
 
@@ -568,6 +569,25 @@ Allowed `view`:
 - `incoming`
 - `booked_here`
 - `destined_here`
+- `awaiting_reception`
+- `out_for_delivery`
+- `failed`
+
+The last three are the Stage 12 workflow queues (business-workflows §13.2 /
+§3): awaiting reception = `originBranchId = branch` AND `BOOKED`, out for
+delivery = `destinationBranchId = branch` AND `OUT_FOR_DELIVERY`, failed =
+`destinationBranchId = branch` AND `DELIVERY_FAILED`.
+
+Other parameters:
+
+- `search` — literal, case-insensitive tracking-ID substring.
+- `status` — optional status refinement on top of the view.
+- `page` (≥1), `limit` (1–50, default 20), `sort` — one of
+  `createdAt:desc|createdAt:asc|trackingId:asc|trackingId:desc`.
+
+Each row carries a server-computed `availableActions` array (the transitions
+this operator may run on that row right now) — the client renders buttons
+from it and never decides eligibility itself.
 
 The query always includes the operator's branch constraint. Invalid view → `400 VALIDATION_ERROR`.
 

@@ -49,3 +49,23 @@ export const apiRateLimiter = rateLimit({
   passOnStoreError: true,
   handler: rateLimitHandler,
 });
+
+/**
+ * Operator action limiter (security-plan §11: "Operator actions —
+ * 120/min/operator"). Keyed on the authenticated operator's user id so the
+ * budget follows the operator rather than the IP; falls back to the IP when
+ * the request has not been authenticated yet.
+ */
+export const operatorActionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: () => (env.NODE_ENV === 'test' ? 2000 : 120),
+  keyGenerator: (req) => {
+    const userId = (req as { user?: { id?: string } }).user?.id;
+    return userId ?? req.ip ?? 'unknown';
+  },
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  passOnStoreError: true,
+  validate: { keyGeneratorIpFallback: false },
+  handler: rateLimitHandler,
+});

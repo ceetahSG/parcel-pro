@@ -1,19 +1,30 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { EndpointPlaceholder } from "@/components/dashboard/endpoint-placeholder";
+import { OperatorParcelsBrowser } from "@/components/operator/operator-parcels-browser";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = {
   title: "Branch Parcels",
 };
 
+/**
+ * Branch parcel queue (Stage 12). The list itself is a client component —
+ * view/page/search live in the URL and the API derives the branch scope
+ * from the session, so nothing branch-specific is ever client-supplied.
+ */
 export default function OperatorParcelsPage() {
   return (
-    <div className="space-y-4">
-      <EndpointPlaceholder
-        title="Branch parcel queue"
-        description="Branch-scoped parcel lists (incoming, at branch, booked here, destined here) with receive, dispatch, deliver and fail actions."
-        endpoint="GET /api/v1/operator/parcels"
-        note="Out of scope for Stage 6 (dashboards only). Contract: docs/api-design.md §3.4 — the branch is derived from the session user on the server, so cross-branch data can never be requested from here."
-      />
-    </div>
+    <Suspense
+      fallback={
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+        </div>
+      }
+    >
+      <OperatorParcelsBrowser />
+    </Suspense>
   );
 }
