@@ -7,7 +7,6 @@ const getAllBranches = async () => {
 };
 
 const createBranch = async (payload: IBranch) => {
-  console.log("Creating branch with payload:", payload);
   const branchCode =
     typeof payload.branchCode === "string"
       ? payload.branchCode.trim().toUpperCase()
