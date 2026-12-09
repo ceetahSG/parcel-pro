@@ -208,6 +208,8 @@ All operator routes derive the branch from the session user; the client never su
 | POST | `/api/v1/admin/pricing-rules` | Admin (optional) | Create/activate a new version |
 | GET | `/api/v1/admin/audit-logs` | Admin (optional) | Sensitive action audit |
 
+**Stage 14 implementation note:** everything in this table is live except four rows that remain deferred — `POST /admin/parcels/:id/cancel` (admin-cancel rule still open, Q-11), `PATCH /admin/payments/:id/refund` (refund rules undefined), and the `pricing-rules` / `audit-logs` pairs (no audit-log collection exists; status changes persist `statusChangedByUserId`/`statusReason`/`statusChangedAt` on the record instead). All implemented admin routes are guarded at the router level with `requireAuthenticated` + `requireRole(ADMIN)` and validate every query/body through zod `.strict()` schemas.
+
 ### 3.6 Webhooks
 
 | Method | Path | Auth | Purpose |
@@ -676,7 +678,10 @@ All action endpoints return the updated parcel summary and the created tracking 
 
 ### 5.11 Admin dashboard
 
-`GET /api/v1/admin/dashboard?from=2026-12-01&to=2026-12-31`
+`GET /api/v1/admin/dashboard?from=2026-12-01&to=2026-12-31` — implemented.
+
+- `from`/`to` are **optional** Asia/Dhaka calendar dates (`YYYY-MM-DD`), independent of each other; both omitted = all time. `from > to` → `400 VALIDATION_ERROR`. The effective range is echoed as `period`.
+- Admin-only (`requireAuthenticated` + `requireRole(ADMIN)`), aggregates via `aggregate`/`countDocuments` — no full-collection scans in the request path.
 
 ```json
 {
@@ -692,22 +697,37 @@ All action endpoints return the updated parcel summary and the created tracking 
       "inTransit": 94,
       "delivered": 7010,
       "failedDeliveries": 21,
+      "successfulPrepaidPayments": 512,
       "prepaidRevenuePoisha": 4820000,
+      "codCollectedPoisha": 21840000,
       "pendingPrepaid": 37,
-      "codCollectedPoisha": 21840000
+      "failedPayments": 18
     },
     "breakdowns": {
-      "parcelsByStatus": [],
-      "codByBranch": [],
-      "failedByReason": [],
-      "paymentsByOutcome": []
+      "parcelsByStatus": [ { "status": "CREATED", "count": 0 } ],
+      "paymentsByOutcome": [ { "status": "PAID", "count": 12, "amountPoisha": 150000 } ],
+      "codByBranch": [ { "branch": { "id": "...", "name": "...", "branchCode": "..." }, "count": 4, "amountPoisha": 60000 } ],
+      "failedByReason": [ { "reason": "NOBODY_HOME", "count": 3 } ]
     }
   },
   "requestId": "req_..."
 }
 ```
 
-Definitions must match the business workflow doc. State clearly whether each metric respects the date range or is all-time.
+Metric semantics (must match business-workflow doc):
+
+| Metric | Scope | Source timestamp |
+|---|---|---|
+| `customers`, `operators`, `branches`, `activeBranches` | **Point-in-time, all-time** | current account/branch status |
+| `parcels`, `inTransit`, `delivered`, `failedDeliveries` | Parcel booked in period (`createdAt`) | status is *current* status of those parcels |
+| `parcelsByStatus` | Same parcel set as `parcels`, zero-filled across all 8 statuses | current status |
+| `prepaidRevenuePoisha`, `codCollectedPoisha` | Settled in period | `paidAt` (prepaid), `collectedAt` (COD) |
+| `successfulPrepaidPayments` | Settled in period | `paidAt` |
+| `pendingPrepaid` | Attempts in period | `initiatedAt`, status `INITIATED` or `PENDING` |
+| `failedPayments` | Attempts in period | `failedAt` |
+| `paymentsByOutcome`, `codByBranch`, `failedByReason` | Same period rules as above | — |
+
+`failedByReason` counts parcels currently in `DELIVERY_FAILED`; a null reason is bucketed as `unspecified`. All money values are poisha (integers).
 
 ### 5.12 Admin user status
 
@@ -764,9 +784,14 @@ Rules:
 
 ### 5.15 Admin payments
 
-`GET /api/v1/admin/payments?kind=COD&status=PAID&branchId=...&from=...&to=...&page=1&limit=20`
+`GET /api/v1/admin/payments?kind=COD&method=CASH&status=PAID&branchId=...&from=2026-12-01&to=2026-12-09&page=1&limit=20` — implemented (read-only).
 
-Returns safe payment rows including parcel Tracking ID, customer summary, branch/collector, amount, status and timestamps. No card data.
+- Returns safe payment rows including parcel Tracking ID, customer summary, branch/collector, amount, status and timestamps. No card data, no `sessionKey`/`validationId`/gateway secrets.
+- `kind` (`PREPAID`/`COD`), `method` (`SSLCOMMERZ`/`CASH`), `status` (7 payment statuses), `branchId` and `from`/`to` (Asia/Dhaka, `from <= to` else `400`) are all optional; `page`/`limit` capped (`limit <= 100`), unknown sort/filter values rejected.
+- `meta` carries `page`, `limit`, `total`, `totalPages` **and** `period: {from, to}` echoing the effective range.
+- `GET /api/v1/admin/payments/:id` returns `{ payment, events }` — the event list exposes provider, event type, signature validity, processing status/result/error and timestamps, never the raw gateway payload.
+
+**Read-only by design:** there are no create/update/refund endpoints under `/admin/payments`. Payments are gateway-owned; success is only ever established by gateway verification, and no admin action can mark a payment successful.
 
 ### 5.16 SSLCommerz callbacks
 

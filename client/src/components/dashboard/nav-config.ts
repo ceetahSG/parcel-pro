@@ -5,6 +5,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 import {
+  CreditCard,
   GitBranch,
   Inbox,
   LayoutDashboard,
@@ -29,6 +30,7 @@ export function dashboardNavItems(role: UserRole): DashboardNavItem[] {
         { href: "/admin", label: "Overview", icon: LayoutDashboard },
         { href: "/admin/parcels", label: "Parcels", icon: Package },
         { href: "/admin/branches", label: "Branches", icon: GitBranch },
+        { href: "/admin/payments", label: "Payments", icon: CreditCard },
         { href: "/admin/users", label: "Users", icon: UserCog },
         { href: "/profile", label: "Profile", icon: User },
       ];

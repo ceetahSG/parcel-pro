@@ -8,6 +8,13 @@ import {
 } from '../../constants/index.js';
 import { AppError } from '../../utils/errors.js';
 import {
+  DAY_MS,
+  dhakaDateString,
+  dhakaDayStart,
+  parseDhakaDate,
+  periodValidationError,
+} from '../../utils/dhaka-period.js';
+import {
   getOperatorRepo,
   setOperatorRepoForTesting,
   type OperatorAppliedEvent,
@@ -361,29 +368,6 @@ const branchUnavailable = (message: string): AppError =>
 // ---------------------------------------------------------------------------
 // Dashboard (§5.8 + business-workflows §13.2)
 // ---------------------------------------------------------------------------
-
-const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
-const DAY_MS = 86_400_000;
-
-/** `YYYY-MM-DD` of an instant in Asia/Dhaka (no DST — UTC+6 year round). */
-const dhakaDateString = (date: Date): string =>
-  new Date(date.getTime() + DHAKA_OFFSET_MS).toISOString().slice(0, 10);
-
-/** 00:00:00.000 Asia/Dhaka of the day containing `date`. */
-const dhakaDayStart = (date: Date): Date => {
-  const local = date.getTime() + DHAKA_OFFSET_MS;
-  return new Date(Math.floor(local / DAY_MS) * DAY_MS - DHAKA_OFFSET_MS);
-};
-
-/** Parses `YYYY-MM-DD` as a Dhaka day; `null` for impossible dates. */
-const parseDhakaDate = (value: string): Date | null => {
-  const parsed = new Date(`${value}T00:00:00+06:00`);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return dhakaDateString(parsed) === value ? parsed : null;
-};
-
-const periodValidationError = (field: string, message: string): AppError =>
-  new AppError(400, ERROR_CODES.VALIDATION_ERROR, message, [{ field, message }]);
 
 export interface OperatorDashboardResponse {
   branch: { id: string; code: string; name: string };

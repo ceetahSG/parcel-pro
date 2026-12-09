@@ -1,19 +1,31 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { EndpointPlaceholder } from "@/components/dashboard/endpoint-placeholder";
+import { ParcelsBrowser } from "@/components/admin/parcels-browser";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = {
-  title: "Manage Parcels",
+  title: "Oversight Parcels",
 };
 
+/**
+ * All-parcels oversight (Stage 14, ADM-03). The list itself is a client
+ * component — search/filters/sort/page live in the URL, and the detail
+ * dialog (parties, money, append-only timeline, payments) is read-only:
+ * this page never mutates a parcel.
+ */
 export default function AdminParcelsPage() {
   return (
-    <div className="space-y-4">
-      <EndpointPlaceholder
-        title="Parcel oversight"
-        description="Search and filter all parcels, open full detail with timeline and payments, and cancel where the state machine allows."
-        endpoint="GET /api/v1/admin/parcels"
-        note="Out of scope for Stage 6 (no parcel workflows in this stage). Contract: docs/api-design.md §3.5."
-      />
-    </div>
+    <Suspense
+      fallback={
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-48 rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
+      }
+    >
+      <ParcelsBrowser />
+    </Suspense>
   );
 }
