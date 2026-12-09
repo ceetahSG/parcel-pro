@@ -1,4 +1,5 @@
 import mongoose, { Types } from 'mongoose';
+import { BRANCH_STATUSES } from '../../constants/index.js';
 import type {
   BranchStatus,
   DeliveryFailureReason,
@@ -307,7 +308,7 @@ const toBranchRecord = (doc: BranchDoc): AdminBranchRecord => ({
   district: doc.district,
   area: doc.area,
   phone: doc.phone,
-  status: doc.status,
+  status: doc.status ?? BRANCH_STATUSES.ACTIVE,
   createdAt: doc.createdAt,
   updatedAt: doc.updatedAt,
 });

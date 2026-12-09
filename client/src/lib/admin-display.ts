@@ -330,14 +330,16 @@ export const ACCOUNT_STATUS_LABELS: Record<string, string> = {
   DEACTIVATED: "Deactivated",
 };
 
-const humanize = (value: string): string =>
+const humanize = (value: string | null | undefined): string =>
   value
-    .replace(/_/g, " ")
-    .toLowerCase()
-    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+    ? value
+        .replace(/_/g, " ")
+        .toLowerCase()
+        .replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+    : "Unknown";
 
-export const branchStatusLabel = (status: string): string =>
-  BRANCH_STATUS_LABELS[status] ?? humanize(status);
+export const branchStatusLabel = (status: string | null | undefined): string =>
+  (status && BRANCH_STATUS_LABELS[status]) ?? humanize(status);
 
 export const paymentKindLabel = (kind: string): string =>
   PAYMENT_KIND_LABELS[kind] ?? humanize(kind);

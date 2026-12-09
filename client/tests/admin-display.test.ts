@@ -80,6 +80,8 @@ describe("filter option lists", () => {
   test("labels every enum value and falls back to a humanised word", () => {
     assert.equal(branchStatusLabel("INACTIVE"), "Inactive");
     assert.equal(branchStatusLabel("TELEPORTED"), "Teleported");
+    assert.equal(branchStatusLabel(undefined), "Unknown");
+    assert.equal(branchStatusLabel(null), "Unknown");
     assert.equal(paymentKindLabel("COD"), "Cash on delivery");
     assert.equal(paymentMethodName("SSLCOMMERZ"), "SSLCOMMERZ gateway");
     assert.equal(paymentMethodName("CASH"), "Cash at counter");
