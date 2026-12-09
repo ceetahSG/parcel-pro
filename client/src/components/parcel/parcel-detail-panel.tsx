@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { formatPoisha } from "@/lib/booking";
+import { Button } from "@/components/ui/button";
 import {
   formatDhakaDate,
   formatDhakaDateTime,
@@ -164,6 +165,13 @@ function BranchBlock({
  */
 export function ParcelDetailPanel({ id }: { id: string }) {
   const [attempt, setAttempt] = useState(0);
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState<number | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setCurrentTime(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   // State is keyed to the request: while the key doesn't match the current
   // id/attempt the panel shows loading, and the effect's async callback
   // commits the result — no sync setState inside the effect body.
@@ -185,6 +193,36 @@ export function ParcelDetailPanel({ id }: { id: string }) {
   });
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+
+  const startPayment = async () => {
+    setPaymentSubmitting(true);
+    setPaymentError(null);
+    try {
+      const result = await apiFetch<{ gatewayUrl: string | null }>(
+        `/api/v1/parcels/${id}/payments`,
+        {
+          method: "POST",
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+          body: JSON.stringify({}),
+        },
+      );
+      if (!result.gatewayUrl) {
+        throw new Error("The payment page was not returned. Please try again.");
+      }
+      window.location.assign(result.gatewayUrl);
+    } catch (error) {
+      setPaymentError(
+        error instanceof ApiClientError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Could not start payment. Please try again.",
+      );
+      reload();
+    } finally {
+      setPaymentSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -281,6 +319,28 @@ export function ParcelDetailPanel({ id }: { id: string }) {
   const weightLabel = `${detail.weightGrams.toLocaleString()} g (${(
     detail.weightGrams / 1000
   ).toLocaleString()} kg)`;
+  const canPay =
+    detail.paymentMethod === "PREPAID" &&
+    !["PAID", "REFUND_PENDING", "REFUNDED"].includes(detail.paymentStatus) &&
+    detail.status !== "CANCELLED";
+  const pendingAttemptIsStale =
+    detail.latestPayment !== null &&
+    ["INITIATED", "PENDING"].includes(detail.latestPayment.status) &&
+    detail.latestPayment.initiatedAt !== null &&
+    Number.isFinite(Date.parse(detail.latestPayment.initiatedAt)) &&
+    currentTime !== null &&
+    currentTime - Date.parse(detail.latestPayment.initiatedAt) >= 24 * 60 * 60 * 1000;
+  const latestPaymentLabel = pendingAttemptIsStale
+    ? "Stale pending attempt (24+ hours; retained for reconciliation)"
+    : detail.latestPayment
+      ? {
+        INITIATED: "Payment session starting",
+        PENDING: "Awaiting gateway confirmation",
+        PAID: "Payment successful",
+        FAILED: "Payment failed",
+        CANCELLED: "Payment cancelled",
+      }[detail.latestPayment.status] ?? detail.latestPayment.status
+      : "No payment attempt yet";
 
   return (
     <div className="space-y-4">
@@ -309,6 +369,65 @@ export function ParcelDetailPanel({ id }: { id: string }) {
             <DetailRow label="Last updated" value={statusUpdated} />
             <DetailRow label="Estimated delivery" value={estimated} />
           </dl>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Payment</CardTitle>
+          <CardDescription>
+            {detail.paymentMethod === "COD"
+              ? "Cash is collected by the destination-branch operator at delivery."
+              : "Online payment is processed securely by SSLCommerz."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <dl className="grid grid-cols-2 gap-4">
+            <DetailRow
+              label="Method"
+              value={detail.paymentMethod === "COD" ? "Cash on delivery" : "Prepaid"}
+            />
+            <DetailRow
+              label={detail.paymentMethod === "COD" ? "COD amount due" : "Amount to pay"}
+              value={formatPoisha(
+                detail.paymentMethod === "COD"
+                  ? detail.totalDuePoisha
+                  : detail.deliveryFeePoisha,
+              )}
+            />
+            {detail.paymentMethod === "PREPAID" ? (
+              <DetailRow
+                label="Latest attempt"
+                value={
+                  detail.latestPayment
+                    ? `${latestPaymentLabel} · attempt ${detail.latestPayment.attemptNo}`
+                    : latestPaymentLabel
+                }
+              />
+            ) : null}
+          </dl>
+          {paymentError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Couldn&apos;t start payment</AlertTitle>
+              <AlertDescription>{paymentError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {canPay ? (
+            <Button
+              type="button"
+              disabled={paymentSubmitting}
+              onClick={() => void startPayment()}
+            >
+              {paymentSubmitting
+                ? "Starting payment…"
+                : detail.latestPayment &&
+                    ["FAILED", "CANCELLED", "PENDING", "INITIATED"].includes(
+                      detail.latestPayment.status,
+                    )
+                  ? "Retry payment"
+                  : "Pay now"}
+            </Button>
+          ) : null}
         </CardContent>
       </Card>
 

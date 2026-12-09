@@ -69,3 +69,28 @@ export const operatorActionLimiter = rateLimit({
   validate: { keyGeneratorIpFallback: false },
   handler: rateLimitHandler,
 });
+
+/** Payment initiation and COD collection limiter, keyed by authenticated user where available. */
+export const paymentActionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: () => (env.NODE_ENV === 'test' ? 2000 : 20),
+  keyGenerator: (req) => {
+    const userId = (req as { user?: { id?: string } }).user?.id;
+    return userId ?? req.ip ?? 'unknown';
+  },
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  passOnStoreError: true,
+  validate: { keyGeneratorIpFallback: false },
+  handler: rateLimitHandler,
+});
+
+/** Public gateway callback limiter; callback verification remains server-side. */
+export const paymentWebhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: () => (env.NODE_ENV === 'test' ? 2000 : 120),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  passOnStoreError: true,
+  handler: rateLimitHandler,
+});

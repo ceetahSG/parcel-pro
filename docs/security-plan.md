@@ -50,7 +50,7 @@ This plan treats the client's security expectations as acceptance criteria, not 
 | T7 | Suspended user keeps access with an existing session | Stale cookie/cache | Unauthorized access | Status change deletes sessions; fresh DB status check every request; no stale cookie cache | Suspend-during-session test |
 | T8 | Public tracking leaks PII/staff/payment data | Over-returning model fields | Privacy breach, reputational harm | Dedicated allow-list projection; DTO mapper; no direct model response; automated forbidden-field test | Contract privacy test |
 | T9 | Tracking ID enumeration | Sequential/short IDs; brute force | Privacy/operational leak | 60-bit random IDs; rate limiting; monitoring; no sequential IDs | Entropy review + rate-limit test |
-| T10 | Forged payment success | Client says "paid"; forged IPN | Revenue loss | Never trust redirect; server validates with gateway; signature/validation; amount/currency/tran_id checks | Forged-request tests |
+| T10 | Forged payment success | Client says "paid"; forged IPN | Revenue loss | Never trust redirect; server validates with gateway; amount/currency/tran_id checks | Forged-request tests |
 | T11 | Replayed/duplicated payment notification | Re-send IPN | Duplicate payment/state corruption | Unique `providerEventId`; idempotent handler; conditional transition; transaction | Replay test |
 | T12 | Duplicate payment for one parcel | Double-click/retry/race | Double charge | Unique partial index; server check; idempotency key; one successful prepaid payment | Concurrency test |
 | T13 | Payment amount tampering | Alter amount in request/redirect | Underpayment | Amount derived server-side; gateway amount/currency verified; never accept client amount | Amount-tamper test |
@@ -234,37 +234,36 @@ Forbidden fields:
 | Server-derived amount | Payment amount comes from the parcel's stored fee snapshot; ignore client amount |
 | Gateway session | Create server-side with our `tran_id`; store gateway identifiers |
 | No trust in redirect | Success/fail/cancel pages are informational; only server validation marks paid |
-| Signature/validation | Validate the IPN/transaction with SSLCommerz server-side; reject invalid signatures |
+| Gateway verification | Validate successful transactions with SSLCommerz's authenticated validation API; query the authenticated session for unsuccessful returns |
 | Amount/currency check | Verify BDT and exact expected amount; mismatch → not paid, alert |
 | Transaction identity | `tran_id` must map to our payment; reject unknown/foreign transactions |
-| Replay defence | Unique `providerEventId`; idempotent processing; unique transaction/validation IDs |
-| Duplicate payment | Unique partial index one successful prepaid payment per parcel; server check |
+| Replay defence | Deterministic `providerEventId`; finalized-event short circuit; idempotent processing; unique transaction/validation IDs |
+| Duplicate payment | Unique partial index permits one `PAID` prepaid payment per parcel; late additional successes are flagged `REFUND_PENDING` |
 | Late payment | If parcel cancelled, mark refund-pending; do not reactivate |
 | Audit | `payment_events` stores raw/processed events (restricted); admin view shows outcomes |
 | PCI scope | Hosted payment page; no card numbers/CVV stored or logged |
 | Rate limiting | Payment initiation and sync endpoints per customer/IP |
-| Reconciliation | Admin list of pending/failed/mismatched/refund-pending; sync endpoint for delayed IPN |
+| Reconciliation | Pending/failed/late attempt summaries retained for display and reconciliation; attempts older than 24 hours are not auto-expired |
 
 **IPN handler order:**
 
-1. Rate-limit and parse.
-2. Insert a `payment_event` with a deterministic unique `providerEventId`; duplicate → acknowledge.
-3. Verify authenticity with the gateway (signature/validation).
-4. Look up payment by `tran_id`.
-5. Verify amount, currency, status and parcel ownership/state.
-6. If already paid → idempotent success.
-7. If parcel cancelled → payment `REFUND_PENDING`; alert; do not change parcel status.
-8. If mismatch/invalid → payment `FAILED`/review; alert.
-9. Otherwise transaction: payment `PAID`, parcel `paymentStatus = PAID`, event processed.
-10. Return 2xx for handled/duplicate; 5xx only for transient internal failure.
+1. Rate-limit and parse; retain only the allow-listed callback fields.
+2. Resolve `tran_id` to a server-created payment attempt; check whether its deterministic event ID is already finalized.
+3. Verify success with SSLCommerz's validation API (or query the authenticated session when no `val_id` is returned); query the session for failed/cancelled returns.
+4. Match transaction identity, exact integer-poisha amount, BDT currency and attempt before accepting an outcome.
+5. Append the event with the verification outcome. Replays short-circuit; event payload/identity/verification fields remain immutable.
+6. Apply the outcome transactionally and idempotently. A paid/cancelled parcel is never reactivated; late payment becomes `REFUND_PENDING`.
+7. Return 2xx for handled/duplicate; 5xx only for transient internal failure.
 
 ### 7.2 COD
 
 - Amount due is calculated at booking from the fee snapshot + product amount.
 - The operator cannot lower the due amount.
 - Collected amount must be an integer and `>= due`.
-- One COD payment per parcel via unique partial index and conditional `OUT_FOR_DELIVERY → DELIVERED` update.
+- One COD payment per parcel via unique partial index and transaction. A duplicate-key race maps to `409 PAYMENT_ALREADY_COMPLETED`.
 - COD payment records the branch and operator; admin/branch reconciliation.
+- Collection is a distinct step; delivery remains blocked until `paymentStatus = PAID`. The delivery transition and tracking event are then written transactionally.
+- Prepaid delivery also requires a gateway-confirmed `PAID` status; no COD collection is requested.
 - A failed delivery never creates a COD payment.
 - Cash handling/remittance policy is an open business question, not a reason to weaken the record.
 
@@ -342,7 +341,7 @@ Controls:
 - Same-origin + `SameSite=Lax` + Better Auth origin checks cover normal state-changing requests.
 - If any cross-site cookie mode is used, add a CSRF token (double-submit or synchroniser) to state-changing requests and verify `Origin`/`Referer`.
 - Payment initiation, cancellation, admin actions and transitions are state-changing and must be protected.
-- Webhooks are exempt from CSRF but use signature validation.
+- Webhooks are exempt from CSRF but use authenticated gateway validation.
 
 ---
 
@@ -353,7 +352,7 @@ Controls:
 | Sign-in/sign-up/reset | Strict per IP + identifier | Exponential backoff; generic errors |
 | Public tracking | 30/min/IP; per Tracking ID | Monitor enumeration |
 | Fee quote | 60/min/IP | Cheap but abuseable |
-| Payment initiation/sync | 10/min/customer | Prevent gateway spam |
+| Payment initiation | 10/min/customer | Prevent gateway spam |
 | Operator actions | 120/min/operator | Normal operational use |
 | Admin APIs | 300/min/admin | Monitor anomalies |
 | Webhook | 120/min/IP + validation | Do not let rate limiting drop legitimate retries silently; log |
@@ -449,7 +448,7 @@ Controls:
 ### 15.5 Payments
 
 - [ ] A forged success redirect does not mark paid.
-- [ ] Invalid signature/validation does not mark paid.
+- [ ] Invalid gateway validation response does not mark paid.
 - [ ] Amount/currency mismatch does not mark paid.
 - [ ] Replayed IPN does not duplicate payment.
 - [ ] Two successful prepaid payments are impossible (unique index).
@@ -527,7 +526,7 @@ Where the controls above stand in the actual code, for the approved **single-ori
 | Rate limiting (§11) | ✅ **Implemented** *(updated 2026-12-07)* | `src/middlewares/rateLimit.ts`: `authRateLimiter` on `/api/auth/*` (20 state-changing/min, 120 GET/min; 1000 in tests) and `apiRateLimiter` on `/api/v1` (300/min; 2000 in tests), proxy-aware (`trust proxy = 1`), logging `rate_limit_exceeded` and returning the 429 `RATE_LIMITED` envelope, fail-open on store errors. Mounted in `app.ts` after CORS, before the routers. No automated test and not live-exercised in this review (limits intentionally not hit). |
 | CSRF (§10.4) | ✅ **Implemented — layered** *(updated 2026-12-07)* | `SameSite=Lax` + `HttpOnly` session cookies (`Secure` in production), Better Auth's own origin/CSRF checks (active whenever `NODE_ENV !== 'test'`), plus `src/middlewares/originCheck.ts` rejecting state-changing requests whose Origin is outside the allow-list. Live-verified 2026-12-07: `POST /api/auth/sign-in/email` with `Origin: https://evil.example` → 403 `FORBIDDEN` with a structured `origin_check_rejected` log; a disallowed origin also receives no `access-control-allow-origin` (`tests/app.test.ts`). |
 | Auth/session controls (§4) | ✅ **Implemented** *(updated 2026-12-07)* | Better Auth mounted at `/api/auth/*splat` before body parsers; guards `requireAuth` / `requireActiveUser` / `requireRole` / `requireOperatorBranchScope` in `src/middlewares/auth.ts`; immediate suspension = per-request status check + session revocation. `tests/auth.test.ts` covers registration, login, sessions, RBAC, operator/admin provisioning, suspension and branch scoping — full suite **33/33** on 2026-12-07. |
-| Webhook signature validation (§7) | ⏳ Not started | SSLCommerz IPN arrives in Phase 5. |
+| SSLCommerz callback verification (§7) | ✅ Implemented for Stage 13 | Hosted session creation plus authenticated server-side transaction validation/session query; callbacks are rate-limited, sanitized, idempotent and do not trust browser redirects. |
 
 ### 17.2 What Phase 1 must add (design agreed for single-origin)
 
@@ -538,7 +537,7 @@ Where the controls above stand in the actual code, for the approved **single-ori
    - session cookie with `SameSite=Lax` (blocks cross-site POST/PUT/PATCH/DELETE cookie sends),
    - Better Auth's own origin checks,
    - plus an explicit middleware that rejects state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) whose `Origin` header, when present, is not in the allow-list — `Referer` as fallback. CORS is **not** the CSRF defence (it does not constrain non-browser clients), so this check is defence-in-depth, not redundancy.
-   - Webhooks stay exempt from CSRF but must use signature validation (§7.1).
+   - Webhooks stay exempt from CSRF but must use authenticated gateway validation (§7.1).
 3. **Cookie security (when auth lands)** — `HttpOnly`; `Secure` in production; `SameSite=Lax`; scoped to the API path; sensible expiry; revoke on logout and on password reset/suspension (§4.2/§4.3). No tokens in `localStorage`.
 4. **Middleware integration points** — the agreed insertion order in `src/app.ts`:
    `requestId → helmet → cors → [rate limiter] → requestLogger → body parsers → [Better Auth at its required mount path] → /api/v1 routers (guards mounted per route, not globally) → notFound → globalErrorHandler`.
@@ -551,7 +550,7 @@ Where the controls above stand in the actual code, for the approved **single-ori
 
 **Ready for Phase 1 continuation:** headers, CORS allow-list, fail-closed env validation, logging/request IDs, error envelope, body limits, rate limiting, layered CSRF/origin checks, cookie policy, guards and immediate suspension are implemented and verified.
 
-**Still not a launch sign-off:** password reset waits on the Q-20 email provider, Google OAuth waits on client credentials, webhook signature validation is Phase 5, rate limiting has no automated test, and the §15 acceptance checklist remains the launch gate. Two legacy documents in the dev `users` collection carry no `role`/`accountStatus` and cannot pass `requireActiveUser` — review them (with approval) before Phase 1 user testing.
+**Still not a launch sign-off:** password reset waits on the Q-20 email provider, Google OAuth waits on client credentials, SSLCommerz production credentials/callback hosting must be configured, rate limiting has no automated test, and the §15 acceptance checklist remains the launch gate. Two legacy documents in the dev `users` collection carry no `role`/`accountStatus` and cannot pass `requireActiveUser` — review them (with approval) before Phase 1 user testing.
 
 ---
 

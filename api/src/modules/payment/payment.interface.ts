@@ -11,6 +11,8 @@ import type {
 /** SSLCommerz identifiers only — never card numbers, CVV or secrets. §5.5. */
 export interface IPaymentGateway {
   name: string;
+  /** SSLCommerz session key, required to query unsuccessful attempts. */
+  sessionKey?: string | null;
   validationId?: string | null;
   bankTransactionId?: string | null;
   cardType?: string | null;
@@ -59,6 +61,8 @@ export interface IPayment {
   amountCollectedPoisha: number | null;
   currency: string;
   gateway: IPaymentGateway | null;
+  /** Hosted checkout URL returned only by payment initiation; never public status. */
+  gatewayPageUrl: string | null;
   /** Unique sparse; prevents duplicate initiation. */
   idempotencyKey: string | null;
   /** 1-based per parcel/kind. */

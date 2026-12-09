@@ -175,9 +175,9 @@
 |---|---|
 | **Question** | How long can a prepaid booking remain unpaid and payable? When does a pending gateway attempt become stale? Can an old unpaid booking be auto-cancelled? |
 | **Why it matters** | Customer UX, admin workload, gateway reconciliation, data lifecycle. |
-| **Proposed default** | Booking remains payable until the customer or Admin cancels. A gateway attempt older than 24 hours is treated as stale for display/reconciliation but can be retried; no automatic cancellation in Phase 1. |
-| **Status / priority** | OPEN · P1 |
-| **Blocks** | Phase 5 |
+| **Decision** | Allow immediate retry with a new attempt while retaining prior pending attempts. After 24 hours, an attempt is stale for display/reconciliation only; it is not expired, and the booking is not auto-cancelled. |
+| **Status / priority** | RESOLVED · P1 |
+| **Blocks** | None for Stage 13 |
 
 ### Q-13 — COD remittance and payout to sender
 
@@ -205,9 +205,9 @@
 |---|---|
 | **Question** | If the receiver pays more than the amount due, is that allowed? Should the operator record the cash received and the change given? Are printed/online receipts required? |
 | **Why it matters** | Cash reconciliation, operator UI, customer trust. |
-| **Proposed default** | Allow collected ≥ due; store amount due and amount collected; difference is change. No printed receipt in Phase 1; customer can see payment status. A receipt is a post-launch enhancement. |
-| **Status / priority** | OPEN · P1 |
-| **Blocks** | Phase 4 |
+| **Decision for Stage 13** | Allow collected ≥ due; store amount due and amount collected; return the difference as change. The customer can see payment status. Receipt issuance was not requested and is not included. |
+| **Status / priority** | PARTIALLY RESOLVED · P1 (receipt follow-up remains open) |
+| **Blocks** | None for Stage 13; receipt policy is post-launch |
 
 ### Q-43 — SSLCommerz identifier mapping and `transactionId` semantics
 
@@ -215,9 +215,9 @@
 |---|---|
 | **Question** | The original payments schema used `transactionId: ObjectId`. Should `transactionId` store our merchant transaction ID (`tran_id`), the bank transaction ID (`bank_tran_id`), or a separate internal reference? Which other gateway identifiers must be persisted (`val_id`, `bank_tran_id`, card type/brand, risk level)? |
 | **Why it matters** | Gateway identifiers are opaque strings, not MongoDB references. The type decision is settled (**String**; see [database-design.md](./database-design.md#55-payments)), but the exact mapping affects the payment API and reconciliation. |
-| **Proposed default** | `transactionId` = our generated merchant `tran_id` (String, unique sparse, null for COD); `gateway.validationId` = `val_id`; `gateway.bankTransactionId` = `bank_tran_id`; also store card type/brand, risk level, gateway amount/currency/status. Confirm with the SSLCommerz integration in Phase 5. |
-| **Status / priority** | OPEN · P1 |
-| **Blocks** | Phase 5 |
+| **Decision** | `transactionId` = generated merchant `tran_id`; `gateway.validationId` = `val_id`; `gateway.bankTransactionId` = `bank_tran_id`. Also retain session key, card type/brand, risk level, gateway amount/currency/status, but never card numbers or secrets. |
+| **Status / priority** | RESOLVED · P1 |
+| **Blocks** | None for Stage 13 |
 
 ---
 
@@ -574,10 +574,10 @@ Review of Q-41–Q-44 and every question currently listed as blocking Phase 1. F
 
 | | |
 |---|---|
-| **Impact if unanswered** | The type question is already settled (`payments.transactionId` stays `String`). What remains is which gateway values are persisted where (`tran_id`, `bank_tran_id`, `val_id`, card type/brand, risk level). Affects the payment API shape and reconciliation reports. |
+| **Impact if unanswered** | Resolved for Stage 13; the mapping is documented below. |
 | **Choices** | (a) `transactionId` = our merchant `tran_id`, gateway extras nested under `gateway.*`; (b) `transactionId` = bank/gateway ID; (c) separate internal reference plus both gateway IDs. |
-| **Recommended default** | (a) — `transactionId` = generated merchant `tran_id` (String, unique sparse, `null` for COD); `gateway.validationId` = `val_id`; `gateway.bankTransactionId` = `bank_tran_id`; also store card type/brand, risk level, gateway amount/currency/status. Confirm against the SSLCommerz integration in Phase 5. |
-| **Blocking status** | **Not blocking Phase 1.** Blocks Phase 5 only. |
+| **Decision** | `transactionId` = generated merchant `tran_id`; `gateway.validationId` = `val_id`; `gateway.bankTransactionId` = `bank_tran_id`; retain session key and safe gateway metadata only. |
+| **Blocking status** | **Resolved for Stage 13.** |
 
 #### Q-44 — Declared value, liability and cap
 
@@ -685,7 +685,7 @@ Everything else in this review can proceed on the proposed defaults without bloc
 
 ## 11. Stage 7 model decisions and documented stops (2026-12-07)
 
-Stage 7 implemented the parcel domain models (`parcels`, `tracking_histories`, `payments`, `payment_events`, `pricing_rules`) with indexes, validation and tests. This section records the technical choices made inside that work and the points where implementation **stopped** because a business decision is still open. Full implementation detail: [database-design.md §11.4](./database-design.md#114-parcel-domain-models--implementation-status-2026-12-07-stage-7).
+Stage 7 implemented the parcel domain models (`parcels`, `tracking_histories`, `payments`, `payment_events`, `pricing_rules`) with indexes, validation and tests. This section records the technical choices made inside that work and the points where implementation stopped at that stage. Payment decisions Q-12, Q-38 amount/change handling, and Q-43 were resolved for Stage 13; receipt policy remains a post-launch follow-up. Full model detail: [database-design.md §11.4](./database-design.md#114-parcel-domain-models--implementation-status-2026-12-07-stage-7).
 
 ### 11.1 Technical decisions taken (no business rule invented)
 
@@ -707,7 +707,7 @@ Stage 7 implemented the parcel domain models (`parcels`, `tracking_histories`, `
 | `pricingRules.maxWeightGrams` value | **Q-04** | Field required (integer ≥ 1); no value chosen and **no seed document created**. |
 | Pricing seed rates / Dhaka definition | **Q-01/Q-02/Q-04** | No `pricing_rules` documents written at all — seeding is an explicit data change requiring approval (§11.1 seed list). |
 | Tracking ID exact format | **Q-25** | Uppercase alphanumeric groups with hyphens, 6–64 chars; generation logic deferred to the booking API (Phase 2). |
-| Which SSLCommerz identifier fills `transactionId` | **Q-43** (String type already settled) | Field is String + unique-partial; presence enforced for PREPAID payments, mapping left open. |
+| Which SSLCommerz identifier fills `transactionId` | **Q-43** | Resolved in Stage 13: merchant `tran_id`; `val_id` and `bank_tran_id` are stored under `gateway.*`. |
 | State-machine transition rules / admin cancellation set | **§6 state machine, Q-11** | Schema enforces only the documented cross-field rules; transitions will use status-predicate conditional updates in Phase 2/3. |
 | Weight vs active rule; fee snapshot equals rule calculation; `DELIVERED ⇒ COD paid` | Booking/delivery-time checks | Not schema-enforceable without a DB read — the booking and delivery services must enforce them. |
 | `audit_logs` model | database-design §5.8 (recommended, not launch-blocking) | Not created — out of Stage 7 scope. |

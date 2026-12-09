@@ -229,7 +229,9 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
         if (
           !parcel ||
           parcel.status !== input.fromStatus ||
-          scopeValue(parcel, input.scope.field) !== input.scope.branchId
+          scopeValue(parcel, input.scope.field) !== input.scope.branchId ||
+          (input.scope.paymentStatus !== undefined &&
+            parcel.paymentStatus !== input.scope.paymentStatus)
         ) {
           if (parcel && parcel.status === input.toStatus) return { outcome: 'conflict' };
           return { outcome: 'invalid' };
@@ -281,6 +283,7 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
       originBranchId: world.origin.id,
       destinationBranchId: world.destination.id,
       currentBranchId: null,
+      paymentStatus: 'UNPAID',
       weightGrams: 1500,
       paymentMethod: 'PREPAID',
       codProductAmountPoisha: 0,
@@ -288,6 +291,7 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
       deliveryAttempts: 0,
       lastFailureReason: null,
       lastFailureAt: null,
+      deliveredAt: null,
       statusUpdatedAt: new Date('2026-11-01T06:00:00.000Z'),
       createdAt: new Date('2026-11-01T06:00:00.000Z'),
       ...overrides,
@@ -316,10 +320,10 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
   const signIn = async (email: string): Promise<Actor> => {
     const res = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({ email, password: 'Password123!' }),
     });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, await res.clone().text());
     const body = (await res.json()) as { user: { id: string } };
     return { cookie: extractSessionCookie(res), userId: body.user.id };
   };
@@ -985,6 +989,31 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
     assert.ok(!JSON.stringify(res.body).includes('Called three times'));
   });
 
+  it('requires payment before delivery and records successful delivery history', async () => {
+    const destinationOp = await destinationOperator('deliver-payment');
+    const unpaid = seedParcel({
+      status: 'OUT_FOR_DELIVERY',
+      currentBranchId: world.destination.id,
+    });
+    await expectOpError(
+      destinationOp,
+      `/parcels/${unpaid.id}/deliver`,
+      409,
+      'INVALID_STATE_TRANSITION',
+    );
+
+    const paid = seedParcel({
+      status: 'OUT_FOR_DELIVERY',
+      currentBranchId: world.destination.id,
+      paymentStatus: 'PAID',
+    });
+    const delivered = await runAction(destinationOp, `/parcels/${paid.id}/deliver`);
+    assert.equal(delivered.status, 200);
+    assert.equal(delivered.body.data.parcel.status, 'DELIVERED');
+    assert.ok(paid.deliveredAt instanceof Date);
+    assert.equal(historiesFor(paid.id).at(-1)?.event.eventType, 'DELIVERED');
+  });
+
   it('schedules a retry from DELIVERY_FAILED without inflating the attempt counter', async () => {
     const destinationOp = await destinationOperator('retry');
     const parcel = seedParcel({
@@ -1193,6 +1222,7 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
     const out = seedParcel({
       status: 'OUT_FOR_DELIVERY',
       currentBranchId: world.destination.id,
+      paymentStatus: 'PAID',
     });
     const failed = seedParcel({
       status: 'DELIVERY_FAILED',
@@ -1215,7 +1245,7 @@ describe('operator dashboard & branch parcel management (Stage 12)', async () =>
     assert.deepEqual(await actionsFor(originOp, ready.id), ['dispatch']);
     assert.deepEqual(await actionsFor(originOp, transit.id), []);
     assert.deepEqual(await actionsFor(destinationOp, atDestination.id), ['out-for-delivery']);
-    assert.deepEqual(await actionsFor(destinationOp, out.id), ['fail']);
+    assert.deepEqual(await actionsFor(destinationOp, out.id), ['fail', 'deliver']);
     assert.deepEqual(await actionsFor(destinationOp, failed.id), ['retry']);
     // The destination operator cannot receive a parcel at its origin.
     assert.deepEqual(await actionsFor(destinationOp, booked.id), []);

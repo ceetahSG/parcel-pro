@@ -19,6 +19,10 @@ export interface EnvConfig {
   GOOGLE_CLIENT_ID: string | null;
   GOOGLE_CLIENT_SECRET: string | null;
   GOOGLE_OAUTH_ENABLED: boolean;
+  SSLCOMMERZ_MODE: 'sandbox' | 'production';
+  SSLCOMMERZ_STORE_ID: string | null;
+  SSLCOMMERZ_STORE_PASSWORD: string | null;
+  API_PUBLIC_URL: string | null;
 }
 
 const rawSchema = z.object({
@@ -33,6 +37,10 @@ const rawSchema = z.object({
   TRUSTED_ORIGINS: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  SSLCOMMERZ_MODE: z.enum(['sandbox', 'production']).default('sandbox'),
+  SSLCOMMERZ_STORE_ID: z.string().optional(),
+  SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
+  API_PUBLIC_URL: z.string().optional(),
 });
 
 type RawEnv = z.infer<typeof rawSchema>;
@@ -81,6 +89,9 @@ export const parseEnv = (source: NodeJS.ProcessEnv): EnvConfig => {
   const frontendUrl = asValue(data.FRONTEND_URL);
   const googleClientId = asValue(data.GOOGLE_CLIENT_ID);
   const googleClientSecret = asValue(data.GOOGLE_CLIENT_SECRET);
+  const sslCommerzStoreId = asValue(data.SSLCOMMERZ_STORE_ID);
+  const sslCommerzStorePassword = asValue(data.SSLCOMMERZ_STORE_PASSWORD);
+  const apiPublicUrl = asValue(data.API_PUBLIC_URL);
 
   if (data.NODE_ENV === 'production') {
     for (const { key, label } of PRODUCTION_REQUIRED) {
@@ -105,6 +116,27 @@ export const parseEnv = (source: NodeJS.ProcessEnv): EnvConfig => {
 
   if ((googleClientId && !googleClientSecret) || (!googleClientId && googleClientSecret)) {
     issues.push('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must both be set when configuring Google OAuth');
+  }
+
+  if (
+    (sslCommerzStoreId && !sslCommerzStorePassword) ||
+    (!sslCommerzStoreId && sslCommerzStorePassword)
+  ) {
+    issues.push(
+      'SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD must both be set when configuring SSLCommerz',
+    );
+  }
+
+  if (apiPublicUrl && !isUrl(apiPublicUrl)) {
+    issues.push(`API_PUBLIC_URL: "${apiPublicUrl}" is not a valid URL`);
+  }
+
+  if (sslCommerzStoreId && !apiPublicUrl) {
+    issues.push('API_PUBLIC_URL is required when configuring SSLCommerz callbacks');
+  }
+
+  if (data.SSLCOMMERZ_MODE === 'production' && !sslCommerzStoreId) {
+    issues.push('SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD are required in production mode');
   }
 
   const extraOrigins = (data.TRUSTED_ORIGINS ?? '')
@@ -149,5 +181,9 @@ export const parseEnv = (source: NodeJS.ProcessEnv): EnvConfig => {
     GOOGLE_CLIENT_ID: googleClientId ?? null,
     GOOGLE_CLIENT_SECRET: googleClientSecret ?? null,
     GOOGLE_OAUTH_ENABLED: Boolean(googleClientId && googleClientSecret),
+    SSLCOMMERZ_MODE: data.SSLCOMMERZ_MODE,
+    SSLCOMMERZ_STORE_ID: sslCommerzStoreId ?? null,
+    SSLCOMMERZ_STORE_PASSWORD: sslCommerzStorePassword ?? null,
+    API_PUBLIC_URL: apiPublicUrl ? stripTrailingSlash(apiPublicUrl) : null,
   };
 };

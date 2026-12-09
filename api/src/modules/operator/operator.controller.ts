@@ -124,4 +124,5 @@ export const operatorController = {
   outForDelivery: runNoteAction('out-for-delivery'),
   failParcel,
   retry: runNoteAction('retry'),
+  deliver: runNoteAction('deliver'),
 };

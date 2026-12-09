@@ -53,6 +53,7 @@ export interface OperatorParcelRecord {
   originBranchId: string;
   destinationBranchId: string;
   currentBranchId: string | null;
+  paymentStatus: string;
   weightGrams: number;
   paymentMethod: string;
   codProductAmountPoisha: number;
@@ -61,6 +62,7 @@ export interface OperatorParcelRecord {
   lastFailureReason: string | null;
   /** Previous failure time — kept for transaction-rollback fidelity. */
   lastFailureAt: Date | null;
+  deliveredAt: Date | null;
   statusUpdatedAt: Date;
   createdAt: Date;
 }
@@ -103,6 +105,7 @@ export interface OperatorPeriod {
 export interface OperatorTransitionScope {
   field: 'originBranchId' | 'destinationBranchId' | 'currentBranchId';
   branchId: string;
+  paymentStatus?: string;
 }
 
 export interface OperatorEventInput {
@@ -212,6 +215,7 @@ type LeanParcel = {
   originBranchId: unknown;
   destinationBranchId: unknown;
   currentBranchId: unknown;
+  paymentStatus: string;
   weightGrams: number;
   paymentMethod: string;
   codProductAmountPoisha: number;
@@ -219,6 +223,7 @@ type LeanParcel = {
   deliveryAttempts: number;
   lastFailureReason: string | null;
   lastFailureAt: Date | null;
+  deliveredAt: Date | null;
   statusUpdatedAt: Date;
   createdAt: Date;
 };
@@ -230,6 +235,7 @@ const toParcelRecord = (doc: LeanParcel): OperatorParcelRecord => ({
   originBranchId: String(doc.originBranchId),
   destinationBranchId: String(doc.destinationBranchId),
   currentBranchId: doc.currentBranchId ? String(doc.currentBranchId) : null,
+  paymentStatus: doc.paymentStatus,
   weightGrams: doc.weightGrams,
   paymentMethod: doc.paymentMethod,
   codProductAmountPoisha: doc.codProductAmountPoisha,
@@ -237,6 +243,7 @@ const toParcelRecord = (doc: LeanParcel): OperatorParcelRecord => ({
   deliveryAttempts: doc.deliveryAttempts,
   lastFailureReason: doc.lastFailureReason,
   lastFailureAt: doc.lastFailureAt,
+  deliveredAt: doc.deliveredAt ? new Date(doc.deliveredAt) : null,
   statusUpdatedAt: new Date(doc.statusUpdatedAt),
   createdAt: new Date(doc.createdAt),
 });
@@ -354,7 +361,11 @@ const mongoOperatorRepo: OperatorRepo = {
     const doc = await Parcel.findOne({
       _id: parcelId,
       ...buildOperatorBranchFilter(branchId),
-    }).lean();
+    })
+      .lean()
+      .select(
+        'trackingId status originBranchId destinationBranchId currentBranchId paymentStatus weightGrams paymentMethod codProductAmountPoisha totalDuePoisha deliveryAttempts lastFailureReason lastFailureAt deliveredAt statusUpdatedAt createdAt',
+      );
     if (!doc) return null;
     const [row] = await hydrateRows([toParcelRecord(doc as LeanParcel)]);
     return row ?? null;
@@ -394,6 +405,7 @@ const mongoOperatorRepo: OperatorRepo = {
       _id: input.parcelId,
       status: input.fromStatus,
       [input.scope.field]: input.scope.branchId,
+      ...(input.scope.paymentStatus ? { paymentStatus: input.scope.paymentStatus } : {}),
     } as unknown as QueryFilter<IParcel>;
     const update = {
       $set: {

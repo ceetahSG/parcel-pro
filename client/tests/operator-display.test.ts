@@ -30,6 +30,7 @@ import {
   operatorActionLabel,
   operatorFailureReasonOptions,
   operatorRowActions,
+  parseTakaToPoisha,
   operatorViewLabel,
   parseOperatorSearchParams,
 } from "../src/lib/operator-display.ts";
@@ -159,7 +160,7 @@ describe("query and href builders", () => {
 });
 
 describe("transition actions", () => {
-  test("labels and describes all six documented actions", () => {
+  test("labels and describes operator transitions and collection actions", () => {
     assert.deepEqual([...OPERATOR_ACTIONS], [
       "receive-origin",
       "dispatch",
@@ -167,6 +168,8 @@ describe("transition actions", () => {
       "out-for-delivery",
       "fail",
       "retry",
+      "deliver",
+      "collect-cod",
     ]);
     for (const action of OPERATOR_ACTIONS) {
       assert.ok(OPERATOR_ACTION_LABELS[action], `missing label for ${action}`);
@@ -178,7 +181,17 @@ describe("transition actions", () => {
     assert.equal(operatorActionLabel("receive-origin"), "Receive at origin");
     assert.equal(operatorActionLabel("nonsense"), "Update parcel");
     assert.ok(isOperatorAction("retry"));
-    assert.ok(!isOperatorAction("deliver"));
+    assert.ok(isOperatorAction("deliver"));
+    assert.ok(isOperatorAction("collect-cod"));
+  });
+
+  test("parses cash input to integer poisha without accepting excess decimals", () => {
+    assert.equal(parseTakaToPoisha("0.01"), 1);
+    assert.equal(parseTakaToPoisha("12.3"), 1230);
+    assert.equal(parseTakaToPoisha("12"), 1200);
+    assert.equal(parseTakaToPoisha("12.345"), null);
+    assert.equal(parseTakaToPoisha("-1"), null);
+    assert.equal(parseTakaToPoisha(""), null);
   });
 
   test("candidates follow the §3 status table", () => {

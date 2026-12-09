@@ -504,7 +504,8 @@ A payment document is either an **online prepaid attempt** or a **COD cash colle
 | `amountDuePoisha` | integer | Yes | For COD: `parcel.totalDuePoisha`; for prepaid: delivery fee |
 | `amountCollectedPoisha` | integer \| null | Conditional | COD only; cash received; must be `>= amountDuePoisha` |
 | `currency` | string | Yes | `BDT` |
-| `gateway` | embedded object \| null | Conditional | SSLCommerz identifiers: `{ name, validationId, bankTransactionId, cardType, cardBrand, riskLevel, gatewayStatus, gatewayAmount, gatewayCurrency }`; `transactionId` is stored top-level; no card numbers |
+| `gateway` | embedded object \| null | Conditional | SSLCommerz identifiers: `{ name, sessionKey, validationId, bankTransactionId, cardType, cardBrand, riskLevel, gatewayStatus, gatewayAmount, gatewayCurrency }`; `transactionId` is stored top-level; no card numbers |
+| `gatewayPageUrl` | string \| null | Conditional | Hosted checkout URL returned at initiation; only returned by the initiation API, never the status API |
 | `idempotencyKey` | string \| null | No | Unique sparse; prevents duplicate initiation |
 | `attemptNo` | integer | Yes | 1-based per parcel/kind |
 | `initiatedAt` | Date \| null | No | Online only |
@@ -518,33 +519,33 @@ A payment document is either an **online prepaid attempt** or a **COD cash colle
 | `refund` | embedded object \| null | No | `{ status, reference, amountPoisha, processedByUserId, processedAt, note }`; manual refund tracking |
 | `createdAt` / `updatedAt` | Date | Yes | |
 
-**Why `transactionId` is a String, not an ObjectId:** SSLCommerz returns opaque identifiers (`tran_id`, `bank_tran_id`, `val_id`) that are alphanumeric strings, not MongoDB references. Casting them to `ObjectId` would reject valid gateway values, imply a relationship to a collection that does not exist, and cannot represent COD (which has no gateway transaction). The field is therefore an optional string, unique when present. The exact mapping of which SSLCommerz identifier goes into `transactionId` is Q-43.
+**Why `transactionId` is a String, not an ObjectId:** SSLCommerz returns opaque identifiers (`tran_id`, `bank_tran_id`, `val_id`) that are alphanumeric strings, not MongoDB references. Casting them to `ObjectId` would reject valid gateway values, imply a relationship to a collection that does not exist, and cannot represent COD (which has no gateway transaction). For Stage 13, `transactionId` stores our merchant `tran_id`; `val_id` and `bank_tran_id` are stored under `gateway.*` (Q-43).
 
 **Status semantics**
 
-- Online: `INITIATED` (gateway session created) → `PENDING` (customer redirected; optional) → `PAID` (verified) / `FAILED` / `CANCELLED`; `PAID` → `REFUND_PENDING` → `REFUNDED` for manual refunds.
-- COD: created directly as `PAID` with `method = CASH` when collection is recorded. It should not be created at booking.
+- Online: `INITIATED` (attempt recorded before gateway session creation) → `PENDING` (session created) → `PAID` (verified) / `FAILED` / `CANCELLED`; `PAID` → `REFUND_PENDING` → `REFUNDED` for manual refunds.
+- COD: created directly as `PAID` with `method = CASH` when the destination-branch operator records collection, before the separate delivery confirmation.
 - `PAID` means successful prepaid payment or collected COD. It is never set from a client redirect.
 
 **Prepaid vs COD invariants**
 
 | Concern | PREPAID | COD |
 |---|---|---|
-| When created | At payment initiation (after booking) | At delivery confirmation, not at booking |
+| When created | At payment initiation (after booking) | At COD collection, not at booking or delivery confirmation |
 | `kind` / `method` | `PREPAID` / `SSLCOMMERZ` | `COD` / `CASH` |
 | `amountDuePoisha` | `parcel.deliveryFeePoisha` | `parcel.totalDuePoisha` (delivery fee + product amount) |
 | `amountCollectedPoisha` | `null` | Required; `>= amountDuePoisha`; difference is change |
 | `transactionId` / `gateway` | Required gateway fields | `null` / `null` |
 | Collector fields | `null` | `branchId`, `collectedByUserId`, `collectedAt` required |
 | Success rule | One `PAID` per parcel via partial unique index | One `PAID` per parcel via partial unique index |
-| Parcel effect | On verified `PAID`, parcel `paymentStatus = PAID` | On delivery transaction, parcel `paymentStatus = PAID` and `status = DELIVERED` |
+| Parcel effect | On verified `PAID`, parcel `paymentStatus = PAID` | On collection transaction, parcel `paymentStatus = PAID`; delivery is a subsequent operator transaction |
 | Refund | Manual `REFUND_PENDING → REFUNDED` on eligible cancellation | No payment exists before delivery; after delivery the parcel is terminal |
 
 **Uniqueness and indexes**
 
 | Index | Type | Purpose |
 |---|---|---|
-| `{ parcelId: 1, kind: 1 }` | Unique, partial `status in [PAID, REFUND_PENDING, REFUNDED]` | One successful prepaid/COD payment per parcel |
+| `{ parcelId: 1, kind: 1 }` | Unique, partial `status = PAID` | One successful prepaid/COD payment per parcel; additional late successes may be separately flagged `REFUND_PENDING` |
 | `{ transactionId: 1 }` | Unique, sparse | Prevent reusing a gateway transaction ID |
 | `{ "gateway.validationId": 1 }` | Unique, sparse | Prevent processing the same validation twice |
 | `{ idempotencyKey: 1 }` | Unique, sparse | Idempotent initiation |
@@ -557,6 +558,7 @@ A payment document is either an **online prepaid attempt** or a **COD cash colle
 **Notes**
 
 - `amountPoisha` equals the amount due for COD; `amountCollectedPoisha` records the cash handed over. If the receiver pays more and receives change, the difference is not revenue.
+- A COD payment stores the full amount received and returned change as `amountCollectedPoisha - amountDuePoisha`; the amount due itself remains server-derived from the parcel snapshot.
 - `amountPoisha` is the amount the payment record represents; `amountDuePoisha` is the immutable snapshot of the parcel amount due at creation, used to validate collection. They are equal in normal Phase 1 flows; both are kept so reconciliation remains explicit if a future adjustment flow is approved.
 - Do not mirror `codCollectedPoisha` onto the parcel unless a transaction updates both; the payment collection is the financial source of truth.
 - `gateway` must never include full card data, CVV, or raw gateway secrets.
@@ -573,8 +575,8 @@ Append-only gateway event log. This is the main defence against forged/replayed 
 | `provider` | enum | Yes | `SSLCOMMERZ` |
 | `eventType` | enum | Yes | `IPN`, `SUCCESS_RETURN`, `FAIL_RETURN`, `CANCEL_RETURN`, `VALIDATION`, `SYNC` |
 | `providerEventId` | string | Yes | **Unique**; deterministic hash of gateway identifiers + status + amount + currency, or gateway event ID if provided |
-| `signatureValid` | boolean | Yes | Whether the notification/validation was authenticated |
-| `payload` | object | Yes | Raw gateway payload (restricted access; never logged in full) |
+| `signatureValid` | boolean | Yes | Whether server-side gateway validation authenticated the transaction; not a claim of a separate callback signature |
+| `payload` | object | Yes | Allow-listed callback fields only; restricted access and never logged in full |
 | `processingStatus` | enum | Yes | `RECEIVED \| PROCESSED \| IGNORED \| ERROR` |
 | `result` | string \| null | No | Short outcome description |
 | `error` | string \| null | No | Sanitised error |
@@ -736,7 +738,7 @@ Mongoose validation is not a substitute for request validation: it does not know
 - **Branches:** code unique and uppercase; district belongs to division; status valid; cannot select inactive for booking/assignment.
 - **Parcels:** unique Tracking ID; customer exists; both branches exist and active at booking; weight within rule; `category` in the approved list if supplied; `declaredValuePoisha` non-negative and within cap; COD amount rules; fee snapshot equals rule calculation; status transition allowed; terminal states immutable; cancellation actor/rule; delivery requires COD collection if applicable.
 - **Histories:** event matches transition; failure reason required; branch/actor consistency; no update/delete.
-- **Payments:** amount/currency match; one successful payment; COD collected >= due; gateway event signature valid; `transactionId` string/unique when present; status transition allowed; refund fields only by admin/manual process.
+- **Payments:** amount/currency match; one `PAID` payment per parcel/kind; COD collected >= due; server-side gateway validation; `transactionId` string/unique when present; status transition allowed; refund fields only by admin/manual process.
 - **Pricing:** exactly one active rule; non-negative fees; max weight positive; version unique.
 
 ### 8.3 Normalisation
@@ -907,7 +909,7 @@ See [open-questions.md](./open-questions.md) for full detail. Q0 is resolved. Th
 
 - Q-41/Q-44 — parcel `category` taxonomy and declared-value/liability policy.
 - Q-42 — `employeeId` format, uniqueness and whether operators must have one.
-- Q-43 — SSLCommerz identifier mapping (`tran_id` / `bank_tran_id` / `val_id`); the **String** type decision is settled.
+- Q-43 — SSLCommerz identifier mapping (`tran_id` / `bank_tran_id` / `val_id`); resolved for Stage 13.
 - Q-01/Q-02 — definition of Dhaka and branch/district pricing.
 - Q-04/Q-05 — max weight and COD product amount.
 - Q-10 — direct vs multi-hop transfers.

@@ -64,7 +64,7 @@ stateDiagram-v2
     RECEIVED_AT_DESTINATION --> OUT_FOR_DELIVERY : out-for-delivery
     RECEIVED_AT_DESTINATION --> CANCELLED : admin (status list TBD)
 
-    OUT_FOR_DELIVERY --> DELIVERED : deliver (+ COD check)
+    OUT_FOR_DELIVERY --> DELIVERED : deliver (payment must be PAID)
     OUT_FOR_DELIVERY --> DELIVERY_FAILED : fail (reason required)
     OUT_FOR_DELIVERY --> CANCELLED : admin (TBD)
 
@@ -87,7 +87,7 @@ stateDiagram-v2
 | T2 | `dispatch` | Operator | `RECEIVED_AT_ORIGIN` | `IN_TRANSIT` | Operator branch = origin/current | `origin != destination`; destination active; branch active | `currentBranchId = null`; `fromBranchId/toBranchId` recorded | `DISPATCHED` |
 | T3 | `receive-destination` | Operator | `IN_TRANSIT` | `RECEIVED_AT_DESTINATION` | Operator branch = `destinationBranchId` | Branch active; actor active | `currentBranchId = destination` | `RECEIVED_AT_DESTINATION` |
 | T4 | `out-for-delivery` | Operator | `RECEIVED_AT_ORIGIN` (same branch only) or `RECEIVED_AT_DESTINATION` | `OUT_FOR_DELIVERY` | Operator branch = destination/current | Same-branch only when origin = destination; otherwise must be at destination | `currentBranchId = destination` | `OUT_FOR_DELIVERY` |
-| T5 | `deliver` | Operator | `OUT_FOR_DELIVERY` | `DELIVERED` | Operator branch = destination | If COD: collected amount recorded and `>= totalDuePoisha`; no existing successful COD | `deliveredAt`; `paymentStatus = PAID` for COD; COD payment created; transaction with history | `DELIVERED` |
+| T5 | `deliver` | Operator | `OUT_FOR_DELIVERY` | `DELIVERED` | Operator branch = destination | `paymentStatus = PAID`; for COD, collection is already recorded | `deliveredAt`; conditional status update and tracking history in a transaction | `DELIVERED` |
 | T6 | `fail` | Operator | `OUT_FOR_DELIVERY` | `DELIVERY_FAILED` | Operator branch = destination | Reason from enum required; no COD payment | `deliveryAttempts += 1`; `lastFailureReason/At`; `currentBranchId = destination` | `DELIVERY_FAILED` |
 | T7 | `retry` | Operator | `DELIVERY_FAILED` | `OUT_FOR_DELIVERY` | Operator branch = destination | Attempt policy TBD; branch active | `currentBranchId = destination` | `RETRY_SCHEDULED` |
 | T8 | `cancel` | Customer owner | `BOOKED` | `CANCELLED` | Owner's parcel | Not received at branch | `cancelledAt/By`; payment handling | `CANCELLED` |
@@ -312,7 +312,7 @@ stateDiagram-v2
 
 1. Customer opens an unpaid prepaid parcel.
 2. API verifies: owner, `paymentMethod = PREPAID`, parcel not cancelled, `paymentStatus` not `PAID`/`REFUND_*`.
-3. Reuse an existing pending attempt if it is still valid, or create a new attempt (`attemptNo` increments).
+3. Create a new attempt (`attemptNo` increments) for a new idempotency key, including when a prior attempt is pending; retain all prior attempts.
 4. Create a payment record with `status = INITIATED`, server-derived `amountPoisha`, unique `idempotencyKey`.
 5. Create the SSLCommerz session with:
    - amount = stored amount (converted to BDT decimal exactly);
@@ -324,10 +324,12 @@ stateDiagram-v2
 
 The customer never submits the amount. The server uses the parcel's fee snapshot.
 
+Attempts older than 24 hours are stale for customer display and reconciliation only. They are not automatically expired or cancelled, and the customer may retry.
+
 ### 6.3 Return from gateway
 
 - Success/fail/cancel pages are informational.
-- The UI says "Payment processing" and polls the payment status (or calls a sync endpoint).
+- The customer detail page shows the current attempt outcome and may start another attempt.
 - A return page must not mark anything paid based on query parameters.
 - The server may call the gateway validation API on return as a fallback; it must be idempotent with the IPN.
 
@@ -342,10 +344,11 @@ sequenceDiagram
 
     G->>A: POST /api/v1/webhooks/sslcommerz/ipn
     A->>A: rate limit + parse
-    A->>DB: insert payment_event (unique providerEventId)
-    A->>G: validate signature/transaction (server-side)
+    A->>DB: check finalized providerEventId
+    A->>G: validate transaction or query session (server-side)
     G-->>A: validation result
     A->>P: verify amount, currency, tran_id, status
+    P->>DB: append verified/sanitised payment_event
     alt valid and parcel unpaid
         P->>DB: transaction: payment PAID + parcel PAID + event PROCESSED
     else already paid
@@ -360,7 +363,7 @@ sequenceDiagram
 
 Rules:
 
-- Verify the notification is genuinely from the gateway; do not trust the body.
+- Treat callback fields as untrusted; verify transaction data through SSLCommerz's authenticated APIs.
 - Match `tran_id` to our payment; verify `amount` and `currency`.
 - `providerEventId` is unique; duplicate IPNs are acknowledged without reprocessing.
 - If the parcel is already paid, do not create a second successful payment.
@@ -399,7 +402,7 @@ Rules:
 - Parcel `paymentStatus = UNPAID` until delivery.
 - The delivery charge is paid by the receiver as part of the COD amount.
 
-### 7.2 Delivery
+### 7.2 Collection and delivery
 
 ```mermaid
 sequenceDiagram
@@ -408,20 +411,27 @@ sequenceDiagram
     participant DB as MongoDB
     participant C as Receiver
 
-    O->>A: POST /operator/parcels/:id/deliver { collectedAmountPoisha }
-    A->>A: verify branch, status OUT_FOR_DELIVERY
+    O->>A: POST /operator/parcels/:id/cod-collection { collectedAmountPoisha }
+    A->>A: verify destination branch, status OUT_FOR_DELIVERY, COD
     A->>A: verify collected >= totalDuePoisha
-    A->>DB: transaction: parcel DELIVERED + COD payment PAID + history DELIVERED
+    A->>DB: transaction: COD payment PAID + parcel paymentStatus PAID
     DB-->>A: success
-    A-->>O: delivered
     C-->>O: cash handed over
+    O->>A: POST /operator/parcels/:id/deliver
+    A->>A: require paymentStatus PAID
+    A->>DB: transaction: parcel DELIVERED + history DELIVERED
+    A-->>O: delivered
 ```
 
 Rules:
 
-- COD delivery cannot complete with no amount or an amount below due.
+- Collection is a distinct step before delivery confirmation.
+- COD collection requires the assigned destination branch and an `OUT_FOR_DELIVERY` COD parcel.
+- COD delivery cannot be confirmed until a successful collection is recorded.
+- A `PREPAID` parcel must have a gateway-confirmed `PAID` status before delivery; it never requests COD cash.
+- An amount below due is rejected.
 - Record `amountDuePoisha` and `amountCollectedPoisha`.
-- If collected > due, the difference is change given, not additional revenue.
+- If collected > due, record the excess as change returned; it is not additional revenue.
 - One COD payment per parcel; unique partial index and conditional status update.
 - The COD payment stores the collecting branch and operator.
 - A failed delivery does not create a COD payment.
@@ -742,8 +752,8 @@ Views intentionally overlap (e.g., a parcel can be both "booked here" and "at br
 | Two operators receive same parcel | Both see `BOOKED` | Conditional update on status; one wins; other `409` |
 | Dispatch vs cancel | Admin cancels while operator dispatches | Conditional status update in transaction; one wins |
 | Two deliveries | Both confirm | Conditional `OUT_FOR_DELIVERY → DELIVERED`; one wins |
-| Two COD collections | Duplicate cash record | Unique `(parcelId, kind=COD)` PAID + status predicate |
-| Duplicate payment initiation | Two gateway sessions | Unique idempotency key; reuse/deny |
+| Two COD collections | Duplicate cash record | Unique `(parcelId, kind=COD)` PAID + transaction; duplicate-key maps to conflict |
+| Duplicate payment initiation | Two gateway sessions | Unique idempotency key; one attempt per request key |
 | Duplicate IPN | Replay | Unique `providerEventId`; idempotent handler |
 | Late payment vs cancellation | Payment arrives after cancel | Do not reactivate; `REFUND_PENDING`; alert |
 | Fee changes during booking | Quote differs | Server authoritative; `409 PRICE_CHANGED` |
@@ -763,7 +773,7 @@ Views intentionally overlap (e.g., a parcel can be both "booked here" and "at br
 6. **Payment amount mismatch** — no paid status; alert.
 7. **Multiple successful payments** — unique index prevents; second flagged/refund.
 8. **COD overpayment** — record collected and due; difference is change.
-9. **COD underpayment** — reject delivery completion.
+9. **COD underpayment** — reject collection; delivery remains unavailable.
 10. **Repeated delivery failure** — retries until policy; max TBD.
 11. **Recipient refuses** — failure reason `RECIPIENT_REFUSED`; retry/return policy TBD.
 12. **Wrong address** — failure reason; address correction workflow is not specified.
@@ -795,9 +805,10 @@ Views intentionally overlap (e.g., a parcel can be both "booked here" and "at br
 1. Parcel booked COD with product amount ৳1,000 and delivery fee ৳120; total due ৳1,120.
 2. Parcel reaches Chattogram; operator marks out for delivery.
 3. Receiver pays ৳1,120.
-4. Operator submits collected amount ৳1,120; server verifies >= due.
-5. Transaction marks parcel `DELIVERED` and creates COD payment `PAID` for ৳1,120 with branch/operator.
-6. Admin sees COD collected; branch reconciliation is traceable.
+4. Operator submits the amount to the COD collection endpoint; server verifies >= due.
+5. Transaction records COD payment `PAID` for ৳1,120 with branch/operator and marks payment status paid.
+6. Operator confirms delivery in a separate action; a transaction records `DELIVERED` and tracking history.
+7. Admin sees COD collected; branch reconciliation is traceable.
 
 ### Scenario 3 — Failed delivery and retry
 

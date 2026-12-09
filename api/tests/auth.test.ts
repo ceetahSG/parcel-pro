@@ -166,7 +166,7 @@ describe('authentication and authorization', async () => {
     // Invalid password
     const badLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({
         email: 'tanvir@example.com',
         password: 'WrongPassword!',
@@ -177,7 +177,7 @@ describe('authentication and authorization', async () => {
     // Valid login
     const loginRes = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({
         email: 'tanvir@example.com',
         password: 'Password123!',
@@ -307,7 +307,7 @@ describe('authentication and authorization', async () => {
     // Admin signs in
     const adminLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({
         email: 'admin@parcelpro.local',
         password: 'AdminPassword123!',
@@ -352,7 +352,7 @@ describe('authentication and authorization', async () => {
       // Operator signs in and cannot access Admin routes
       const opLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
         body: JSON.stringify({
           email: 'operator@parcelpro.local',
           password: 'OpPassword123!',
@@ -430,7 +430,7 @@ describe('authentication and authorization', async () => {
     // Admin signs in and suspends customer
     const adminLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({
         email: 'admin2@parcelpro.local',
         password: 'AdminPassword123!',
@@ -474,7 +474,7 @@ describe('authentication and authorization', async () => {
     // Suspended user cannot create a new session on login
     const suspendedLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({
         email: 'target@example.com',
         password: 'Password123!',

@@ -9,8 +9,6 @@ import type { IPayment, IPaymentGateway, IPaymentRefund } from './payment.interf
 
 const SUCCESSFUL_PAYMENT_STATUSES = [
   PAYMENT_STATUSES.PAID,
-  PAYMENT_STATUSES.REFUND_PENDING,
-  PAYMENT_STATUSES.REFUNDED,
 ];
 
 const gatewaySchema = new Schema<IPaymentGateway>(
@@ -19,6 +17,7 @@ const gatewaySchema = new Schema<IPaymentGateway>(
     name: { type: String, required: true, enum: ['SSLCOMMERZ'], trim: true },
     // Opaque gateway strings — never ObjectIds. Unset (not null) when absent
     // so the partial unique index only ever sees real strings.
+    sessionKey: { type: String, trim: true, maxlength: 100 },
     validationId: { type: String, trim: true, maxlength: 200 },
     bankTransactionId: { type: String, trim: true, maxlength: 200 },
     cardType: { type: String, trim: true, maxlength: 50 },
@@ -92,6 +91,7 @@ const paymentSchema = new Schema<IPayment>(
     },
     currency: { type: String, required: true, enum: ['BDT'], default: 'BDT' },
     gateway: { type: gatewaySchema, default: null },
+    gatewayPageUrl: { type: String, trim: true, maxlength: 500, default: null },
     idempotencyKey: { type: String, trim: true, maxlength: 255, default: null },
     attemptNo: {
       type: Number,
@@ -254,6 +254,7 @@ paymentSchema.index(
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
 );
 paymentSchema.index({ parcelId: 1, createdAt: -1 });
+paymentSchema.index({ parcelId: 1, kind: 1, attemptNo: 1 }, { unique: true });
 paymentSchema.index({ customerId: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
 paymentSchema.index({ kind: 1, status: 1, paidAt: -1 });

@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { ApiClientError, apiFetch, apiFetchWithMeta } from "@/lib/api-client";
+import { formatPoisha } from "@/lib/booking";
 import {
   OPERATOR_LIST_VIEWS,
   OPERATOR_VIEW_HINTS,
@@ -51,6 +52,12 @@ interface Feedback {
   tone: "success" | "error";
   message: string;
   requestId?: string;
+}
+
+interface CodCollectionResult {
+  paymentId: string;
+  amountDuePoisha: number;
+  amountCollectedPoisha: number;
 }
 
 const describeListFailure = (error: unknown): ListFailure => {
@@ -191,6 +198,25 @@ export function OperatorParcelsBrowser() {
     setSubmitting(true);
     setDialogError(null);
     try {
+      if (action === "collect-cod") {
+        const result = await apiFetch<CodCollectionResult>(
+          `/api/v1/operator/parcels/${row.id}/cod-collection`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              collectedAmountPoisha: body.collectedAmountPoisha,
+            }),
+          },
+        );
+        setPending(null);
+        setFeedback({
+          tone: "success",
+          message: `${row.trackingId} — ${formatPoisha(result.amountCollectedPoisha)} collected; ${formatPoisha(Math.max(0, result.amountCollectedPoisha - result.amountDuePoisha))} change recorded.`,
+        });
+        setAttempt((n) => n + 1);
+        return;
+      }
+
       const result = await apiFetch<OperatorActionResult>(
         `/api/v1/operator/parcels/${row.id}/${action}`,
         { method: "POST", body: JSON.stringify(body) },
@@ -395,6 +421,9 @@ export function OperatorParcelsBrowser() {
                     <p className="text-sm text-muted-foreground">
                       {origin} → {destination}
                       {destinationDistrict} · {formatWeightGrams(item.weightGrams)}
+                      {item.paymentMethod === "COD"
+                        ? ` · COD due ${formatPoisha(item.totalDuePoisha)}`
+                        : ""}
                       {item.deliveryAttempts > 0
                         ? ` · attempt ${item.deliveryAttempts}`
                         : ""}
@@ -471,6 +500,7 @@ export function OperatorParcelsBrowser() {
       ) : null}
 
       <OperatorActionDialog
+        key={`${pending?.row.id ?? "none"}-${pending?.action ?? "none"}`}
         row={pending?.row ?? null}
         action={pending?.action ?? null}
         submitting={submitting}

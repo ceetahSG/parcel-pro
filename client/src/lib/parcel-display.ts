@@ -57,6 +57,19 @@ export interface ParcelDetail {
   status: string;
   paymentMethod: string;
   paymentStatus: string;
+  latestPayment: {
+    id: string;
+    status: string;
+    amountPoisha: number;
+    amountDuePoisha: number;
+    currency: string;
+    attemptNo: number;
+    initiatedAt: string | null;
+    paidAt: string | null;
+    failedAt: string | null;
+    cancelledAt: string | null;
+    failureReason: string | null;
+  } | null;
   sender: ParcelParty;
   receiver: ParcelParty;
   category: string | null;

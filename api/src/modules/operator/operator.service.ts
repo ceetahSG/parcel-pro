@@ -53,9 +53,11 @@ export const OPERATOR_ACTIONS = [
   'out-for-delivery',
   'fail',
   'retry',
+  'deliver',
 ] as const;
 
 export type OperatorAction = (typeof OPERATOR_ACTIONS)[number];
+export type OperatorAvailableAction = OperatorAction | 'collect-cod';
 
 // ---------------------------------------------------------------------------
 // Pure transition rules (business-workflows §3 table)
@@ -66,7 +68,7 @@ type TransitionPlanField = 'originBranchId' | 'destinationBranchId' | 'currentBr
 interface TransitionPlan {
   fromStatus: ParcelStatus;
   toStatus: ParcelStatus;
-  scope: { field: TransitionPlanField; branchId: string };
+  scope: { field: TransitionPlanField; branchId: string; paymentStatus?: string };
 }
 
 const P = PARCEL_STATUSES;
@@ -143,13 +145,21 @@ export const planOperatorTransition = (
     case 'fail':
       // Requires OUT_FOR_DELIVERY; operator branch = destination (§3 T6,
       // §10.1). The reason enum is required and validated separately.
-      if (parcel.status !== P.OUT_FOR_DELIVERY || parcel.destinationBranchId !== branchId) {
+      if (
+        parcel.status !== P.OUT_FOR_DELIVERY ||
+        parcel.destinationBranchId !== branchId ||
+        (parcel.paymentMethod === 'COD' && parcel.paymentStatus !== 'UNPAID')
+      ) {
         return null;
       }
       return {
         fromStatus: P.OUT_FOR_DELIVERY,
         toStatus: P.DELIVERY_FAILED,
-        scope: { field: 'destinationBranchId', branchId },
+        scope: {
+          field: 'destinationBranchId',
+          branchId,
+          ...(parcel.paymentMethod === 'COD' ? { paymentStatus: 'UNPAID' } : {}),
+        },
       };
 
     case 'retry':
@@ -162,6 +172,24 @@ export const planOperatorTransition = (
         toStatus: P.OUT_FOR_DELIVERY,
         scope: { field: 'destinationBranchId', branchId },
       };
+
+    case 'deliver':
+      if (
+        parcel.status !== P.OUT_FOR_DELIVERY ||
+        parcel.destinationBranchId !== branchId ||
+        parcel.paymentStatus !== 'PAID'
+      ) {
+        return null;
+      }
+      return {
+        fromStatus: P.OUT_FOR_DELIVERY,
+        toStatus: P.DELIVERED,
+        scope: {
+          field: 'destinationBranchId',
+          branchId,
+          paymentStatus: 'PAID',
+        },
+      };
   }
 };
 
@@ -169,8 +197,20 @@ export const planOperatorTransition = (
 export const eligibleOperatorActions = (
   parcel: OperatorParcelRecord,
   branchId: string,
-): OperatorAction[] =>
-  OPERATOR_ACTIONS.filter((action) => planOperatorTransition(action, parcel, branchId) !== null);
+): OperatorAvailableAction[] => {
+  const actions: OperatorAvailableAction[] = OPERATOR_ACTIONS.filter(
+    (action) => planOperatorTransition(action, parcel, branchId) !== null,
+  );
+  if (
+    parcel.status === P.OUT_FOR_DELIVERY &&
+    parcel.destinationBranchId === branchId &&
+    parcel.paymentMethod === 'COD' &&
+    parcel.paymentStatus === 'UNPAID'
+  ) {
+    actions.push('collect-cod');
+  }
+  return actions;
+};
 
 export interface ResolvedOperatorTransition extends OperatorTransitionInput {
   parcelId: string;
@@ -260,6 +300,13 @@ export const resolveOperatorTransition = (
       event.branchId = parcel.destinationBranchId;
       event.attemptNo = parcel.deliveryAttempts + 1;
       break;
+
+    case 'deliver':
+      set.currentBranchId = parcel.destinationBranchId;
+      set.deliveredAt = options.now;
+      event.eventType = TRACKING_EVENT_TYPES.DELIVERED;
+      event.branchId = parcel.destinationBranchId;
+      break;
   }
 
   // Prior values of every field we write — used to roll back the standalone
@@ -271,6 +318,7 @@ export const resolveOperatorTransition = (
   if ('lastFailureReason' in set) previous.lastFailureReason = parcel.lastFailureReason;
   if ('lastFailureAt' in set) previous.lastFailureAt = parcel.lastFailureAt;
   if ('deliveryAttempts' in set) previous.deliveryAttempts = parcel.deliveryAttempts;
+  if ('deliveredAt' in set) previous.deliveredAt = parcel.deliveredAt;
 
   return {
     parcelId: parcel.id,
@@ -297,6 +345,7 @@ const ACTION_LABELS: Record<OperatorAction, string> = {
   'out-for-delivery': 'mark out for delivery',
   fail: 'record a failed delivery',
   retry: 'retry the delivery',
+  deliver: 'confirm delivery',
 };
 
 const invalidTransition = (action: OperatorAction): AppError =>
@@ -484,7 +533,7 @@ export interface OperatorParcelListItem {
   origin: OperatorBranchRefResponse | null;
   destination: OperatorBranchRefResponse | null;
   /** Actions this operator may run on this row right now (server-computed). */
-  availableActions: OperatorAction[];
+  availableActions: OperatorAvailableAction[];
 }
 
 /** Type alias (not interface) so it stays assignable to `ResponseMeta`. */

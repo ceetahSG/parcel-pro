@@ -13,12 +13,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { formatPoisha } from "@/lib/booking";
 import {
   OPERATOR_ACTION_DESCRIPTIONS,
   operatorActionLabel,
   operatorFailureReasonOptions,
+  parseTakaToPoisha,
   type OperatorAction,
   type OperatorListItem,
 } from "@/lib/operator-display";
@@ -27,6 +30,7 @@ import { parcelStatusLabel } from "@/lib/parcel-display";
 export interface OperatorActionBody {
   note?: string;
   reason?: string;
+  collectedAmountPoisha?: number;
 }
 
 interface OperatorActionDialogProps {
@@ -43,11 +47,11 @@ interface OperatorActionDialogProps {
 
 const NOTE_MAX = 500;
 
+const poishaToInput = (amount: number): string =>
+  `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, "0")}`;
+
 /**
- * Confirmation dialog for the six operator transitions (§5.10). The `fail`
- * action additionally requires a reason from the approved enum; every other
- * action accepts an optional private note. Mounted content is unmounted on
- * close, so note/reason state resets between opens for free.
+ * Confirmation dialog for operator transitions and COD collection.
  */
 export function OperatorActionDialog({
   row,
@@ -60,12 +64,26 @@ export function OperatorActionDialog({
 }: OperatorActionDialogProps) {
   const [note, setNote] = useState("");
   const [reason, setReason] = useState("");
+  const [collectedAmount, setCollectedAmount] = useState(
+    row ? poishaToInput(row.totalDuePoisha) : "",
+  );
 
   const open = row !== null && action !== null;
   const label = action ? operatorActionLabel(action) : "";
   const needsReason = action === "fail";
+  const collectingCod = action === "collect-cod";
   const reasonReady = !needsReason || reason !== "";
   const noteReady = note.trim().length <= NOTE_MAX;
+  const collectedAmountPoisha = parseTakaToPoisha(collectedAmount);
+  const amountReady =
+    !collectingCod ||
+    (row !== null &&
+      collectedAmountPoisha !== null &&
+      collectedAmountPoisha >= row.totalDuePoisha);
+  const changePoisha =
+    collectedAmountPoisha !== null && row && collectedAmountPoisha >= row.totalDuePoisha
+      ? collectedAmountPoisha - row.totalDuePoisha
+      : null;
 
   const close = (nextOpen: boolean) => {
     if (!nextOpen && submitting) return;
@@ -73,7 +91,11 @@ export function OperatorActionDialog({
   };
 
   const submit = () => {
-    if (!reasonReady || !noteReady || submitting) return;
+    if (!reasonReady || !noteReady || !amountReady || submitting) return;
+    if (collectingCod && collectedAmountPoisha !== null) {
+      onSubmit({ collectedAmountPoisha });
+      return;
+    }
     const trimmedNote = note.trim();
     onSubmit({
       ...(needsReason ? { reason } : {}),
@@ -101,6 +123,35 @@ export function OperatorActionDialog({
           {action ? OPERATOR_ACTION_DESCRIPTIONS[action] : null}
         </p>
 
+        {collectingCod && row ? (
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-sm">
+              Exact amount due:{" "}
+              <span className="font-semibold">{formatPoisha(row.totalDuePoisha)}</span>
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="cod-collected-amount">Cash received (BDT)</Label>
+              <Input
+                id="cod-collected-amount"
+                inputMode="decimal"
+                value={collectedAmount}
+                disabled={submitting}
+                aria-invalid={!amountReady}
+                onChange={(event) => setCollectedAmount(event.target.value)}
+              />
+              {changePoisha === null ? (
+                <p className="text-xs text-destructive">
+                  Enter an amount at least equal to the amount due.
+                </p>
+              ) : changePoisha > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Change to return: {formatPoisha(changePoisha)}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         {needsReason ? (
           <div className="space-y-1.5">
             <Label htmlFor="fail-reason">Failure reason (required)</Label>
@@ -120,7 +171,8 @@ export function OperatorActionDialog({
           </div>
         ) : null}
 
-        <div className="space-y-1.5">
+        {!collectingCod ? (
+          <div className="space-y-1.5">
           <Label htmlFor="action-note">
             Note <span className="text-muted-foreground">(optional, private)</span>
           </Label>
@@ -133,7 +185,8 @@ export function OperatorActionDialog({
             onChange={(event) => setNote(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">{note.length}/{NOTE_MAX}</p>
-        </div>
+          </div>
+        ) : null}
 
         {error ? (
           <Alert variant="destructive">
@@ -159,7 +212,7 @@ export function OperatorActionDialog({
           </Button>
           <Button
             type="button"
-            disabled={submitting || !reasonReady || !noteReady}
+            disabled={submitting || !reasonReady || !noteReady || !amountReady}
             onClick={submit}
           >
             {submitting ? "Saving…" : `Confirm ${label.toLowerCase()}`}

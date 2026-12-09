@@ -473,7 +473,7 @@ describe('payment uniqueness constraints', () => {
     assert.ok(index, '(parcelId, kind) index missing');
     assert.equal(index[1]?.unique, true);
     const filter = index[1]?.partialFilterExpression as { status?: { $in?: string[] } };
-    assert.deepEqual(filter?.status?.$in, ['PAID', 'REFUND_PENDING', 'REFUNDED']);
+    assert.deepEqual(filter?.status?.$in, ['PAID']);
   });
 
   it('makes gateway, idempotency and validation identifiers unique when present', () => {

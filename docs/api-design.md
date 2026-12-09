@@ -159,12 +159,9 @@ Rules:
 | GET | `/api/v1/parcels/:id/tracking` | Customer (owner) | Own parcel timeline |
 | POST | `/api/v1/parcels/:id/cancel` | Customer (owner) | Cancel while `BOOKED` |
 | POST | `/api/v1/parcels/:id/payments` | Customer (owner) | Initiate/retry prepaid payment; requires `Idempotency-Key` |
-| GET | `/api/v1/parcels/:id/payments` | Customer (owner) | Payment attempts/collections for own parcel |
-| GET | `/api/v1/payments` | Customer | Own payment history; filter by status/kind/date; paginated |
 | GET | `/api/v1/payments/:id` | Customer (owner) | Own payment status/detail |
-| POST | `/api/v1/payments/:id/sync` | Customer (owner) | Ask server to re-check gateway status; rate-limited; never trusts client state |
 
-**Stage 9 (2026-12-07):** `POST /api/v1/parcels`, `GET /api/v1/parcels` and `GET /api/v1/parcels/:id` are implemented (contracts in §5.2–§5.4). **Stage 11 (2026-12-07):** `GET /api/v1/parcels/:id/tracking` (owner timeline, §5.4). All other rows in this table remain future stages.
+**Stage 13:** prepaid initiation/status and SSLCommerz callbacks are implemented. The per-parcel payment history and customer-wide payment history routes are not part of this stage.
 
 ### 3.4 Operator
 
@@ -179,7 +176,8 @@ All operator routes derive the branch from the session user; the client never su
 | POST | `/api/v1/operator/parcels/:id/dispatch` | Operator (origin/current) | `RECEIVED_AT_ORIGIN → IN_TRANSIT` |
 | POST | `/api/v1/operator/parcels/:id/receive-destination` | Operator (destination) | `IN_TRANSIT → RECEIVED_AT_DESTINATION` |
 | POST | `/api/v1/operator/parcels/:id/out-for-delivery` | Operator (destination/current) | `RECEIVED_AT_ORIGIN` (same branch) or `RECEIVED_AT_DESTINATION → OUT_FOR_DELIVERY` |
-| POST | `/api/v1/operator/parcels/:id/deliver` | Operator (destination) | `OUT_FOR_DELIVERY → DELIVERED`; COD amount required for COD |
+| POST | `/api/v1/operator/parcels/:id/cod-collection` | Operator (destination) | Record COD cash collection before delivery |
+| POST | `/api/v1/operator/parcels/:id/deliver` | Operator (destination) | `OUT_FOR_DELIVERY → DELIVERED`; payment must already be `PAID` |
 | POST | `/api/v1/operator/parcels/:id/fail` | Operator (destination) | `OUT_FOR_DELIVERY → DELIVERY_FAILED`; reason required |
 | POST | `/api/v1/operator/parcels/:id/retry` | Operator (destination) | `DELIVERY_FAILED → OUT_FOR_DELIVERY` |
 | GET | `/api/v1/operator/payments/cod` | Operator | Optional branch COD collection list/summary; useful for reconciliation |
@@ -214,10 +212,12 @@ All operator routes derive the branch from the session user; the client never su
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/webhooks/sslcommerz/ipn` | Gateway signature/validation | Server-to-server payment notification; idempotent |
-| GET | `/api/v1/payments/sslcommerz/return/:status` | Public redirect target | Optional API-side return handler; does not mark paid by itself |
+| POST | `/api/v1/webhooks/sslcommerz/ipn` | Public, gateway-verified | Server-to-server payment notification; idempotent |
+| POST | `/api/v1/webhooks/sslcommerz/success` | Public, gateway-verified | Verify success and redirect to the customer parcel |
+| POST | `/api/v1/webhooks/sslcommerz/fail` | Public, gateway-verified | Verify failure and redirect to the customer parcel |
+| POST | `/api/v1/webhooks/sslcommerz/cancel` | Public, gateway-verified | Verify cancellation and redirect to the customer parcel |
 
-Webhook security is described in [security-plan.md](./security-plan.md). The IPN endpoint is public by necessity but verifies the gateway's authenticity server-side.
+Webhook security is described in [security-plan.md](./security-plan.md). Callbacks are public by necessity, but callback fields alone never establish payment success.
 
 ---
 
@@ -482,7 +482,8 @@ Rules:
 - Parcel `paymentMethod = PREPAID`.
 - Parcel not cancelled.
 - `paymentStatus` not `PAID`/`REFUND_*`.
-- Reuse a valid pending attempt or create a new one.
+- A new request key creates a new attempt even if an earlier attempt is still pending; the prior attempt is retained.
+- Attempts older than 24 hours are shown as stale for display/reconciliation only; they are not automatically expired or cancelled.
 - Server uses stored `deliveryFeePoisha`.
 
 Response `201`:
@@ -495,6 +496,7 @@ Response `201`:
     "status": "PENDING",
     "amountPoisha": 16000,
     "currency": "BDT",
+    "attemptNo": 1,
     "gatewayUrl": "https://sandbox.sslcommerz.com/..."
   },
   "requestId": "req_..."
@@ -514,21 +516,23 @@ On already paid:
 }
 ```
 
-### 5.7 Payment status
+### 5.7 Payment status and gateway callbacks
 
 `GET /api/v1/payments/:id`
 
 - Owner (or Admin) only.
 - Returns safe fields: status, amount, currency, kind, method, paidAt, failureReason, refund status.
 - Never returns raw gateway payload, card data or secrets.
-- The frontend polls this endpoint after returning from the gateway; it does not trust return query parameters.
+- Parcel detail returns the owner's latest prepaid attempt summary. A browser redirect never changes payment state.
 
-`POST /api/v1/payments/:id/sync`
+SSLCommerz posts success, failure and cancellation returns to:
 
-- Owner only; rate-limited.
-- Server asks the gateway to validate the transaction and applies the same idempotent confirmation logic.
-- Useful when the IPN is delayed.
-- Does not accept a client-provided status or amount.
+- `POST /api/v1/webhooks/sslcommerz/success`
+- `POST /api/v1/webhooks/sslcommerz/fail`
+- `POST /api/v1/webhooks/sslcommerz/cancel`
+- `POST /api/v1/webhooks/sslcommerz/ipn`
+
+The backend validates successful attempts with SSLCommerz's server-side validation API. Unsuccessful returns are checked against the authenticated session query. It matches merchant transaction ID, exact BDT amount, currency and payment attempt before applying a result. Callbacks are idempotent; only safe state summaries are returned to the customer.
 
 ### 5.8 Operator dashboard
 
@@ -627,27 +631,26 @@ All action endpoints return the updated parcel summary and the created tracking 
 - Requires `RECEIVED_AT_DESTINATION`, or `RECEIVED_AT_ORIGIN` when origin = destination.
 - Sets `OUT_FOR_DELIVERY`.
 
-#### Confirm delivery
+#### Record COD collection
 
-`POST /api/v1/operator/parcels/:id/deliver`
-
-COD request:
+`POST /api/v1/operator/parcels/:id/cod-collection`
 
 ```json
 { "collectedAmountPoisha": 116000 }
 ```
 
-Prepaid request:
+- Requires a COD parcel `OUT_FOR_DELIVERY`; operator branch must be its destination.
+- The amount due is the server-stored `totalDuePoisha`; the client cannot change it.
+- Collected amount must be an integer and `>= amount due`; excess is recorded as change.
+- Creates one immutable COD cash payment and marks payment status `PAID`. Duplicate collection returns `409 PAYMENT_ALREADY_COMPLETED`.
 
-```json
-{}
-```
+#### Confirm delivery
+
+`POST /api/v1/operator/parcels/:id/deliver`
 
 - Requires `OUT_FOR_DELIVERY`; operator branch = destination.
-- COD: `collectedAmountPoisha` required, integer, `>= totalDuePoisha`.
-- Creates one COD payment, marks parcel `DELIVERED`, writes history in a transaction.
-- If a COD payment already exists → `409 PAYMENT_ALREADY_COMPLETED`.
-- If amount short → `400 COD_AMOUNT_SHORT`.
+- Requires `paymentStatus = PAID` for both payment methods; a COD payment must therefore be recorded first.
+- Marks the parcel `DELIVERED` and writes the tracking event atomically.
 
 #### Record failure
 
@@ -765,11 +768,12 @@ Rules:
 
 Returns safe payment rows including parcel Tracking ID, customer summary, branch/collector, amount, status and timestamps. No card data.
 
-### 5.16 SSLCommerz IPN
+### 5.16 SSLCommerz callbacks
 
 `POST /api/v1/webhooks/sslcommerz/ipn`
 
-- Public endpoint; authenticity is verified server-side (signature/validation).
+- Public endpoint; callback fields are not trusted as proof of payment.
+- The backend verifies transactions through SSLCommerz's authenticated validation/session-query APIs.
 - Accepts gateway payload.
 - Returns `200` with a minimal acknowledgement for handled/duplicate events; `5xx` only for transient failures so the gateway can retry.
 - Does not use the normal auth cookie.
@@ -872,7 +876,7 @@ Returns safe payment rows including parcel Tracking ID, customer summary, branch
 - Forms use client-side validation for UX and Zod/server validation for truth.
 - Money helpers: format poisha to `৳` with two decimals or whole taka as appropriate; never use floating-point arithmetic for totals.
 - Weight helpers: display kg from grams; convert user input carefully (e.g., `2.5 kg → 2500 g`).
-- Payment return pages call `GET /payments/:id` or `POST /payments/:id/sync`; show "processing" until server-confirmed.
+- Payment return redirects to the parcel detail page, which displays the server-confirmed latest attempt; return query parameters are never treated as proof of payment.
 - Operator UI should be mobile-friendly, with large tap targets and a clear current-status/action panel.
 - Admin tables should support server-side pagination/filtering; do not load all parcels.
 

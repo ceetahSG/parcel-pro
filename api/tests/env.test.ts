@@ -94,6 +94,41 @@ describe('parseEnv', () => {
     );
   });
 
+  it('requires complete SSLCommerz credentials and a public callback origin', () => {
+    assert.throws(
+      () => parseEnv({ ...baseEnv, SSLCOMMERZ_STORE_ID: 'sandbox-store' }),
+      /SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD/,
+    );
+    assert.throws(
+      () =>
+        parseEnv({
+          ...baseEnv,
+          SSLCOMMERZ_STORE_ID: 'sandbox-store',
+          SSLCOMMERZ_STORE_PASSWORD: 'sandbox-password',
+        }),
+      /API_PUBLIC_URL is required/,
+    );
+  });
+
+  it('accepts sandbox gateway configuration without exposing credentials elsewhere', () => {
+    const env = parseEnv({
+      ...baseEnv,
+      SSLCOMMERZ_STORE_ID: 'sandbox-store',
+      SSLCOMMERZ_STORE_PASSWORD: 'sandbox-password',
+      API_PUBLIC_URL: 'https://api.example.test/',
+    });
+
+    assert.equal(env.SSLCOMMERZ_MODE, 'sandbox');
+    assert.equal(env.API_PUBLIC_URL, 'https://api.example.test');
+  });
+
+  it('requires credentials when production gateway mode is selected', () => {
+    assert.throws(
+      () => parseEnv({ ...baseEnv, SSLCOMMERZ_MODE: 'production' }),
+      /SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD are required/,
+    );
+  });
+
   it('enables Google OAuth when both client ID and secret are present', () => {
     const env = parseEnv({
       ...baseEnv,

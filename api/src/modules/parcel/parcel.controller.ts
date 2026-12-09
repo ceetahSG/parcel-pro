@@ -6,6 +6,7 @@ import { sendSuccess } from '../../utils/response.js';
 import { parcelService, type CreateParcelInput } from './parcel.service.js';
 import { idempotencyKeySchema } from './parcel.validation.js';
 import type { listParcelsQuerySchema } from './parcel.validation.js';
+import { getLatestPrepaidPaymentSummary } from '../payment/payment.service.js';
 
 const requireSessionUser = (req: Request) => {
   if (!req.user) {
@@ -70,7 +71,11 @@ const getParcelById = async (req: Request, res: Response, next: NextFunction): P
   try {
     const user = requireSessionUser(req);
     const parcel = await parcelService.getOwnParcel(user.id, req.params.id as string);
-    sendSuccess(res, parcel);
+    const latestPayment = await getLatestPrepaidPaymentSummary({
+      parcelId: parcel.id,
+      customerId: user.id,
+    });
+    sendSuccess(res, { ...parcel, latestPayment });
   } catch (error) {
     next(error);
   }

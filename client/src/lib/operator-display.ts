@@ -24,14 +24,16 @@ export interface OperatorBranchRef {
   district: string | null;
 }
 
-/** The six documented transitions (api-design §5.10). */
+/** Operator transitions and COD collection exposed by the API. */
 export type OperatorAction =
   | "receive-origin"
   | "dispatch"
   | "receive-destination"
   | "out-for-delivery"
   | "fail"
-  | "retry";
+  | "retry"
+  | "deliver"
+  | "collect-cod";
 
 /** `GET /api/v1/operator/parcels` item — OperatorParcelListItem. */
 export interface OperatorListItem {
@@ -213,6 +215,8 @@ export const OPERATOR_ACTIONS = [
   "out-for-delivery",
   "fail",
   "retry",
+  "deliver",
+  "collect-cod",
 ] as const;
 
 export const isOperatorAction = (value: string): value is OperatorAction =>
@@ -226,6 +230,8 @@ export const OPERATOR_ACTION_LABELS: Record<OperatorAction, string> = {
   "out-for-delivery": "Mark out for delivery",
   fail: "Record failed delivery",
   retry: "Retry delivery",
+  deliver: "Confirm delivery",
+  "collect-cod": "Collect COD",
 };
 
 /** Confirmation copy: what the transition does, in workflow terms (§3). */
@@ -242,10 +248,22 @@ export const OPERATOR_ACTION_DESCRIPTIONS: Record<OperatorAction, string> = {
     "Records a failed delivery attempt with a required reason. The parcel stays at this branch for a retry.",
   retry:
     "Schedules another delivery attempt for a failed parcel (Delivery failed → Out for delivery).",
+  deliver:
+    "Confirms that the parcel was handed to the receiver and records the delivery in tracking history.",
+  "collect-cod":
+    "Record cash received. The collected amount must be at least the exact COD amount due; any excess is change.",
 };
 
 export const operatorActionLabel = (action: string): string =>
   isOperatorAction(action) ? OPERATOR_ACTION_LABELS[action] : "Update parcel";
+
+/** Parse a taka input into integer poisha without floating-point arithmetic. */
+export const parseTakaToPoisha = (raw: string): number | null => {
+  const match = /^(\d{1,13})(?:\.(\d{1,2}))?$/.exec(raw.trim());
+  if (!match) return null;
+  const amount = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  return Number.isSafeInteger(amount) ? amount : null;
+};
 
 /**
  * Filters a server-provided `availableActions` array down to actions this

@@ -72,5 +72,6 @@ actionRoute(
 );
 actionRoute('/parcels/:id/fail', operatorFailBodySchema, operatorController.failParcel);
 actionRoute('/parcels/:id/retry', operatorNoteBodySchema, operatorController.retry);
+actionRoute('/parcels/:id/deliver', operatorNoteBodySchema, operatorController.deliver);
 
 export { operatorRouter as OperatorRoutes };

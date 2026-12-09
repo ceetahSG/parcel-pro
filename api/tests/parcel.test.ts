@@ -68,6 +68,9 @@ describe('customer parcel booking (Stage 9)', async () => {
   } = await import('../src/modules/parcel/parcel.service.ts');
   const { TRACKING_ID_REGEX } = await import('../src/modules/parcel/parcel.model.ts');
   const { quoteFee } = await import('../src/modules/pricing/pricing.service.ts');
+  const { setPaymentStoreForTesting } = await import(
+    '../src/modules/payment/payment.repo.ts'
+  );
   const { USER_ROLES } = await import('../src/constants/index.ts');
 
   let server: Server;
@@ -343,7 +346,7 @@ describe('customer parcel booking (Stage 9)', async () => {
   const signInUser = async (email: string, password: string) => {
     const res = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', Origin: 'http://localhost:3000' },
       body: JSON.stringify({ email, password }),
     });
     assert.equal(res.status, 200);
@@ -441,11 +444,34 @@ describe('customer parcel booking (Stage 9)', async () => {
     memoryDb = { user: [], session: [], account: [], verification: [] };
     fake = createFakeWorld();
     setBookingRepoForTesting(fake.repo);
+    setPaymentStoreForTesting({
+      getCustomerParcel: async () => null,
+      getPaymentById: async () => null,
+      getPaymentByTransactionId: async () => null,
+      getPaymentByIdempotencyKey: async () => null,
+      getLatestPayment: async () => null,
+      createAttempt: async () => {
+        throw new Error('Payment attempts are not part of this test.');
+      },
+      setGatewaySession: async () => null,
+      failInitiation: async () => {},
+      isEventFinalized: async () => false,
+      createEvent: async () => {
+        throw new Error('Gateway callbacks are not part of this test.');
+      },
+      updateEvent: async () => {},
+      applyGatewayOutcome: async () => {},
+      getLatestPaymentSummary: async () => null,
+      recordCodCollection: async () => {
+        throw new Error('COD collection is not part of this test.');
+      },
+    });
     initMemoryAuth();
   });
 
   after(() => {
     setBookingRepoForTesting(null);
+    setPaymentStoreForTesting(null);
     setAuthForTesting(null);
     server.close();
   });
