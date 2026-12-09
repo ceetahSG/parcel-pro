@@ -17,6 +17,7 @@ import { ParcelRoutes } from '../modules/parcel/parcel.route.js';
 import { FeeQuoteRoutes } from '../modules/pricing/pricing.route.js';
 import { AdminUserRoutes, MeRoutes } from '../modules/user/user.route.js';
 import { AdminRoutes } from '../modules/admin/admin.route.js';
+import { ReportsRoutes } from '../modules/reports/reports.route.js';
 
 const router = Router();
 
@@ -37,6 +38,7 @@ router.get('/health', (_req: Request, res: Response) => {
 
 router.use('/auth', AuthRoutes);
 router.use('/me', MeRoutes);
+router.use('/admin/reports', ReportsRoutes);
 router.use('/admin', AdminUserRoutes);
 router.use('/admin', AdminRoutes);
 router.use('/public/branches', BranchRoutes);

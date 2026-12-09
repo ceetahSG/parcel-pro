@@ -66,7 +66,7 @@ export interface AdminDashboardPeriod {
  * "from that day onward"; calendar validity and `from <= to` are enforced
  * here with the same error shape as the operator dashboard (§5.8).
  */
-const resolveAdminPeriod = (from?: string, to?: string): AdminDashboardPeriod => {
+export const resolveAdminPeriod = (from?: string, to?: string): AdminDashboardPeriod => {
   let fromStart: Date | null = null;
   if (from) {
     fromStart = parseDhakaDate(from);
@@ -105,7 +105,7 @@ const countAccounts = async (where: Array<{ field: string; value: string }>): Pr
   return ctx.adapter.count({ model: 'user', where });
 };
 
-const zeroFilledStatusCounts = (rows: ParcelStatusCount[]): ParcelStatusCount[] => {
+export const zeroFilledStatusCounts = (rows: ParcelStatusCount[]): ParcelStatusCount[] => {
   const counts = new Map(rows.map((row) => [row.status, row.count]));
   return Object.values(PARCEL_STATUSES).map((status) => ({
     status,

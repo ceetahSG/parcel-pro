@@ -57,7 +57,10 @@ export interface AdminBranchDetail {
   branch: AdminBranchListItem;
   stats: {
     operators: number;
-    parcels: { total: number; byStatus: Array<{ status: string; count: number }> };
+    parcels: {
+      total: number;
+      byStatus: Array<{ status: string; count: number }>;
+    };
   };
 }
 
@@ -166,7 +169,12 @@ export interface AdminPaymentListItem {
     riskLevel: string | null;
     gatewayStatus: string | null;
   } | null;
-  parcel: { id: string; trackingId: string; status: string; paymentStatus: string } | null;
+  parcel: {
+    id: string;
+    trackingId: string;
+    status: string;
+    paymentStatus: string;
+  } | null;
   customer: AdminUserRef | null;
   branch: AdminBranchRef | null;
   collectedBy: AdminUserRef | null;
@@ -213,12 +221,21 @@ export interface AdminDashboardData {
   breakdowns: {
     parcelsByStatus: Array<{ status: string; count: number }>;
     codByBranch: Array<{
-      branch: { id: string; name: string; branchCode?: string; district?: string } | null;
+      branch: {
+        id: string;
+        name: string;
+        branchCode?: string;
+        district?: string;
+      } | null;
       count: number;
       amountPoisha: number;
     }>;
     failedByReason: Array<{ reason: string | null; count: number }>;
-    paymentsByOutcome: Array<{ status: string; count: number; amountPoisha: number }>;
+    paymentsByOutcome: Array<{
+      status: string;
+      count: number;
+      amountPoisha: number;
+    }>;
   };
 }
 
@@ -285,7 +302,8 @@ export const ADMIN_PARCEL_PAYMENT_STATUS_VALUES = [
 const includesValue = (
   values: readonly string[],
   candidate: string | undefined,
-): string | undefined => (candidate && values.includes(candidate) ? candidate : undefined);
+): string | undefined =>
+  candidate && values.includes(candidate) ? candidate : undefined;
 
 // ---------------------------------------------------------------------------
 // Labels
@@ -354,13 +372,33 @@ export interface AdminStatCard<K extends AdminStatKey = AdminStatKey> {
 
 /** The point-in-time cards (all-time counts) read first, then period money. */
 export const ADMIN_STAT_CARDS: AdminStatCard[] = [
-  { key: "customers", label: "Customers", hint: "Registered customer accounts" },
-  { key: "operators", label: "Operators", hint: "Operator accounts (any branch)" },
-  { key: "activeBranches", label: "Active branches", hint: "Branches accepting work" },
-  { key: "parcels", label: "Parcels", hint: "Parcels booked in the selected period" },
+  {
+    key: "customers",
+    label: "Customers",
+    hint: "Registered customer accounts",
+  },
+  {
+    key: "operators",
+    label: "Operators",
+    hint: "Operator accounts (any branch)",
+  },
+  {
+    key: "activeBranches",
+    label: "Active branches",
+    hint: "Branches accepting work",
+  },
+  {
+    key: "parcels",
+    label: "Parcels",
+    hint: "Parcels booked in the selected period",
+  },
   { key: "inTransit", label: "In transit", hint: "Currently in transit" },
   { key: "delivered", label: "Delivered", hint: "Delivered in the period" },
-  { key: "failedDeliveries", label: "Failed deliveries", hint: "Awaiting a retry" },
+  {
+    key: "failedDeliveries",
+    label: "Failed deliveries",
+    hint: "Awaiting a retry",
+  },
 ];
 
 /** Money + attempt cards — always read with the period label next to them. */
@@ -375,9 +413,21 @@ export const ADMIN_MONEY_CARDS: AdminStatCard<AdminMoneyKey>[] = [
     label: "Prepaid revenue",
     hint: "Sum of settled prepaid amounts",
   },
-  { key: "codCollectedPoisha", label: "COD collected", hint: "Cash collected at counters" },
-  { key: "pendingPrepaid", label: "Pending payments", hint: "Initiated or awaiting confirmation" },
-  { key: "failedPayments", label: "Failed payments", hint: "Gateway-reported failures" },
+  {
+    key: "codCollectedPoisha",
+    label: "COD collected",
+    hint: "Cash collected at counters",
+  },
+  {
+    key: "pendingPrepaid",
+    label: "Pending payments",
+    hint: "Initiated or awaiting confirmation",
+  },
+  {
+    key: "failedPayments",
+    label: "Failed payments",
+    hint: "Gateway-reported failures",
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -499,7 +549,12 @@ const objectId = (value: string | undefined): string | undefined =>
 
 const parseSort = (value: string | undefined): string =>
   value &&
-  ["createdAt:desc", "createdAt:asc", "trackingId:asc", "trackingId:desc"].includes(value)
+  [
+    "createdAt:desc",
+    "createdAt:asc",
+    "trackingId:asc",
+    "trackingId:desc",
+  ].includes(value)
     ? value
     : "createdAt:desc";
 
@@ -537,7 +592,10 @@ export const buildAdminParcelsQuery = (query: AdminParcelsParams): string => {
   if (query.status && query.status in PARCEL_STATUS_LABELS) {
     params.set("status", query.status);
   }
-  if (query.paymentStatus && includesValue(ADMIN_PARCEL_PAYMENT_STATUS_VALUES, query.paymentStatus)) {
+  if (
+    query.paymentStatus &&
+    includesValue(ADMIN_PARCEL_PAYMENT_STATUS_VALUES, query.paymentStatus)
+  ) {
     params.set("paymentStatus", query.paymentStatus);
   }
   const origin = objectId(query.originBranchId);
@@ -560,7 +618,10 @@ export const buildAdminParcelsHref = (
   if (query.status && query.status in PARCEL_STATUS_LABELS) {
     params.set("status", query.status);
   }
-  if (query.paymentStatus && includesValue(ADMIN_PARCEL_PAYMENT_STATUS_VALUES, query.paymentStatus)) {
+  if (
+    query.paymentStatus &&
+    includesValue(ADMIN_PARCEL_PAYMENT_STATUS_VALUES, query.paymentStatus)
+  ) {
     params.set("paymentStatus", query.paymentStatus);
   }
   const origin = objectId(query.originBranchId);
@@ -620,10 +681,16 @@ export const buildAdminPaymentsQuery = (query: AdminPaymentsParams): string => {
   if (query.kind && includesValue(ADMIN_PAYMENT_KIND_VALUES, query.kind)) {
     params.set("kind", query.kind);
   }
-  if (query.method && includesValue(ADMIN_PAYMENT_METHOD_VALUES, query.method)) {
+  if (
+    query.method &&
+    includesValue(ADMIN_PAYMENT_METHOD_VALUES, query.method)
+  ) {
     params.set("method", query.method);
   }
-  if (query.status && includesValue(ADMIN_PAYMENT_STATUS_VALUES, query.status)) {
+  if (
+    query.status &&
+    includesValue(ADMIN_PAYMENT_STATUS_VALUES, query.status)
+  ) {
     params.set("status", query.status);
   }
   const branch = objectId(query.branchId);
@@ -642,10 +709,16 @@ export const buildAdminPaymentsHref = (
   if (query.kind && includesValue(ADMIN_PAYMENT_KIND_VALUES, query.kind)) {
     params.set("kind", query.kind);
   }
-  if (query.method && includesValue(ADMIN_PAYMENT_METHOD_VALUES, query.method)) {
+  if (
+    query.method &&
+    includesValue(ADMIN_PAYMENT_METHOD_VALUES, query.method)
+  ) {
     params.set("method", query.method);
   }
-  if (query.status && includesValue(ADMIN_PAYMENT_STATUS_VALUES, query.status)) {
+  if (
+    query.status &&
+    includesValue(ADMIN_PAYMENT_STATUS_VALUES, query.status)
+  ) {
     params.set("status", query.status);
   }
   const branch = objectId(query.branchId);
@@ -669,7 +742,10 @@ export const parseAdminUsersParams = (
   read: (name: string) => string | undefined,
 ): AdminUsersParams => {
   const role = includesValue(ADMIN_ROLE_VALUES, read("role"));
-  const accountStatus = includesValue(ADMIN_ACCOUNT_STATUS_VALUES, read("status"));
+  const accountStatus = includesValue(
+    ADMIN_ACCOUNT_STATUS_VALUES,
+    read("status"),
+  );
   const search = trimmed(read("search"));
   return {
     ...(role ? { role } : {}),
@@ -684,7 +760,10 @@ export const buildAdminUsersQuery = (query: AdminUsersParams): string => {
   if (query.role && includesValue(ADMIN_ROLE_VALUES, query.role)) {
     params.set("role", query.role);
   }
-  if (query.accountStatus && includesValue(ADMIN_ACCOUNT_STATUS_VALUES, query.accountStatus)) {
+  if (
+    query.accountStatus &&
+    includesValue(ADMIN_ACCOUNT_STATUS_VALUES, query.accountStatus)
+  ) {
     params.set("accountStatus", query.accountStatus);
   }
   const search = trimmed(query.search);
@@ -703,7 +782,10 @@ export const buildAdminUsersHref = (
   }
   // URL-side name stays `status` (same as the branches list); the wire name
   // `accountStatus` is handled by buildAdminUsersQuery.
-  if (query.accountStatus && includesValue(ADMIN_ACCOUNT_STATUS_VALUES, query.accountStatus)) {
+  if (
+    query.accountStatus &&
+    includesValue(ADMIN_ACCOUNT_STATUS_VALUES, query.accountStatus)
+  ) {
     params.set("status", query.accountStatus);
   }
   const search = trimmed(query.search);
@@ -734,7 +816,9 @@ export const periodLabel = (period: {
 }): string => {
   if (!period.from && !period.to) return "All time";
   if (period.from && period.to) {
-    return period.from === period.to ? period.from : `${period.from} → ${period.to}`;
+    return period.from === period.to
+      ? period.from
+      : `${period.from} → ${period.to}`;
   }
   return period.from ? `Since ${period.from}` : `Until ${period.to}`;
 };

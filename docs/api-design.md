@@ -207,8 +207,17 @@ All operator routes derive the branch from the session user; the client never su
 | GET | `/api/v1/admin/pricing-rules` | Admin | View pricing rules |
 | POST | `/api/v1/admin/pricing-rules` | Admin (optional) | Create/activate a new version |
 | GET | `/api/v1/admin/audit-logs` | Admin (optional) | Sensitive action audit |
+| GET | `/api/v1/admin/reports/analytics` | Admin | Reporting KPIs and chart series for a date range |
+| GET | `/api/v1/admin/reports/parcels` | Admin | Parcel report; filter/search/sort/paginate |
+| GET | `/api/v1/admin/reports/parcels/export` | Admin | Parcel report as streamed CSV (active filters applied) |
+| GET | `/api/v1/admin/reports/branches` | Admin | Branch performance for a date range |
+| GET | `/api/v1/admin/reports/branches/export` | Admin | Branch report as streamed CSV |
+| GET | `/api/v1/admin/reports/payments` | Admin | Payment & COD report with summary; filter/search/paginate |
+| GET | `/api/v1/admin/reports/payments/export` | Admin | Payment report as streamed CSV |
 
 **Stage 14 implementation note:** everything in this table is live except four rows that remain deferred — `POST /admin/parcels/:id/cancel` (admin-cancel rule still open, Q-11), `PATCH /admin/payments/:id/refund` (refund rules undefined), and the `pricing-rules` / `audit-logs` pairs (no audit-log collection exists; status changes persist `statusChangedByUserId`/`statusReason`/`statusChangedAt` on the record instead). All implemented admin routes are guarded at the router level with `requireAuthenticated` + `requireRole(ADMIN)` and validate every query/body through zod `.strict()` schemas.
+
+**Stage 15 implementation note:** the seven `reports` rows are live under a single `/api/v1/admin/reports` router that mounts router-level `requireAuthenticated` + `requireRole(ADMIN)` — every endpoint, including the three CSV exports, rejects non-admin sessions with `403 FORBIDDEN`. Contracts are in §5.17.
 
 ### 3.6 Webhooks
 
@@ -803,6 +812,44 @@ Rules:
 - Returns `200` with a minimal acknowledgement for handled/duplicate events; `5xx` only for transient failures so the gateway can retry.
 - Does not use the normal auth cookie.
 - Does not return sensitive details.
+
+### 5.17 Admin reports & analytics
+
+Stage 15 reporting endpoints, all under `/api/v1/admin/reports` with router-level `requireAuthenticated` + `requireRole(ADMIN)`, strict zod query validation (`from`/`to` are optional Asia/Dhaka `YYYY-MM-DD` calendar dates; `from > to` → `400 VALIDATION_ERROR`), and MongoDB aggregation/index-backed queries (no full-collection scans, no N+1). Every response echoes the effective range as `meta.period` so cards, charts and CSV exports reconcile to the same window.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /analytics?from&to` | KPI cards + chart series (see below) |
+| `GET /parcels?from&to&status&paymentMethod&paymentStatus&originBranchId&destinationBranchId&search&sort&page&limit` | Parcel report rows + summary |
+| `GET /parcels/export` | Same filters (no `page`/`limit`), streamed CSV |
+| `GET /branches?from&to&branchId` | Branch performance rows |
+| `GET /branches/export` | Same filters, streamed CSV |
+| `GET /payments?from&to&kind&method&status&branchId&search&page&limit` | Payment & COD rows + summary |
+| `GET /payments/export` | Same filters (no `page`/`limit`), streamed CSV |
+
+Notes:
+
+- `parcels` `sort` is whitelisted (`createdAt:desc|asc`, `trackingId:asc|desc`, default `createdAt:desc`); `limit <= 100`; `search` matches tracking ID (parcels) or transaction/bank/refund references (payments), max 120 chars. Unknown filter values are rejected, not ignored.
+- Export endpoints stream CSV in 200-row cursor batches (never the full dataset in memory), respond `text/csv` + `Content-Disposition` + `Cache-Control: no-store` + `X-Content-Type-Options: nosniff`, and honour the exact same filters as the list endpoint so the CSV and the on-screen table always agree.
+- Every CSV cell beginning with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'` (OWASP formula-injection guard) before quoting/escaping; money is integer poisha rendered as `xx.xx`, timestamps as `YYYY-MM-DD HH:mm:ss +06:00`. Exports contain report fields only — no internal actor IDs, auth data or gateway secrets.
+
+**Metric definitions (Stage 15; `payments` period semantics follow §5.11 / business-workflows §13.1):**
+
+| Metric | Definition |
+|---|---|
+| `parcelsBooked / delivered / failedDelivery / cancelled / inTransit` | Parcels created in period, bucketed by **current** status (same rule as §5.11 `parcelsByStatus`) |
+| `deliveryChargesPoisha` | Sum of `deliveryFeePoisha` over parcels created in period |
+| `successfulPrepaidPayments`, `prepaidRevenuePoisha` | `kind=PREPAID`, `status=PAID`, `paidAt` in period |
+| `codCollectedPoisha` | `kind=COD`, `status=PAID`, `paidAt` in period |
+| `pendingPrepaid` / `failedPayments` | Attempts in period by `initiatedAt` (`INITIATED`/`PENDING`) / `failedAt` (`FAILED`) |
+| `deliverySuccessRate` | `delivered / (delivered + failedDelivery) × 100`, rounded to 0.1; `null` when the denominator is 0 (never shown as 0 %) |
+| Branch `received` | Tracking history `RECEIVED_AT_ORIGIN`/`RECEIVED_AT_DESTINATION` events in period, attributed to the event's branch |
+| Branch `dispatched` | `DISPATCHED` events, attributed to `fromBranchId ?? branchId` (the branch the parcel left) |
+| Branch `delivered` / `failedDeliveries` | `DELIVERED` / `DELIVERY_FAILED` events attributed to the event's `branchId` |
+| Branch `currentlyAtBranch` | Point-in-time custody: parcels with `currentBranchId` = branch and a physically-present status (`RECEIVED_AT_ORIGIN`, `RECEIVED_AT_DESTINATION`, `DELIVERY_FAILED`) — not date-range dependent |
+| Branch `deliverySuccessRate` | Per-branch `delivered / (delivered + failedDeliveries)` over event history in period, rounded to 0.1; `null` when no outcomes |
+
+Branch metrics are derived from actual parcel + tracking-history records only (no inferred attribution), so a parcel is never counted at a branch it never visited. Payment attempts are keyed on their outcome timestamp and matched once, so retried attempts never double-count and failed attempts are never counted as collected money.
 
 ---
 
