@@ -203,6 +203,7 @@ All operator routes derive the branch from the session user; the client never su
 | POST | `/api/v1/admin/parcels/:id/cancel` | Admin | Cancel where allowed; reason required |
 | GET | `/api/v1/admin/payments` | Admin | All payments; filter kind/status/branch/date |
 | GET | `/api/v1/admin/payments/:id` | Admin | Payment detail and events summary |
+| POST | `/api/v1/admin/admins` | Admin | Provision an additional admin account (restricted) |
 | PATCH | `/api/v1/admin/payments/:id/refund` | Admin | Optional: mark manual refund completed |
 | GET | `/api/v1/admin/pricing-rules` | Admin | View pricing rules |
 | POST | `/api/v1/admin/pricing-rules` | Admin (optional) | Create/activate a new version |
@@ -850,6 +851,19 @@ Notes:
 | Branch `deliverySuccessRate` | Per-branch `delivered / (delivered + failedDeliveries)` over event history in period, rounded to 0.1; `null` when no outcomes |
 
 Branch metrics are derived from actual parcel + tracking-history records only (no inferred attribution), so a parcel is never counted at a branch it never visited. Payment attempts are keyed on their outcome timestamp and matched once, so retried attempts never double-count and failed attempts are never counted as collected money.
+
+### 5.18 Admin account provisioning
+
+`POST /api/v1/admin/admins` — implemented (existed since the auth stage; documented here in Stage 16).
+
+```json
+{ "name": "Second Admin", "email": "admin2@example.com", "password": "…" }
+```
+
+- Admin only (`requireAuthenticated` + `requireRole(ADMIN)`); customers, operators and anonymous callers are rejected (`401`/`403`).
+- Strict body: `name` 2–100, valid email (lowercased), password 8–128, optional BD phone/employee ID; unknown fields rejected.
+- Provisions through the same server-side path as operator provisioning: role is forced to `ADMIN`, `branchId` is always `null`, `emailVerified` is server-set. Response is the safe admin DTO — never a password hash, token, or the submitted password.
+- Exists for operational convenience (second admin, break-glass account); there is no self-service staff signup anywhere (AUTH-06/RBAC-13), and no role-change endpoint.
 
 ---
 

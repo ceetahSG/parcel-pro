@@ -43,21 +43,29 @@ The **initial database collection attribute list** was supplied by the client on
 
 ## Current implementation status
 
-Audited on **2026-12-06**. The approved architecture is unchanged; this is what actually exists today.
+Audited on **2026-12-10** (Stage 16 full-system QA). The approved architecture is unchanged; this is what actually exists today. Per-requirement detail lives in [requirements-implementation-status.md](./requirements-implementation-status.md).
 
 | Path | State |
 |---|---|
-| `api/` | Express + TypeScript + Mongoose backend foundation. Env validation, request IDs, request logging, CORS/helmet, body limits, health checks (`/health`, `/health/ready`, `/api/v1/health`), the response/error envelope, Zod validation middleware, ESLint, a `node:test` suite and a corrected read-only public branch module exist. Better Auth, users, parcels, payments, tracking, pricing and admin routes are **not** implemented yet. |
-| `client/` | Next.js App Router app with a development proxy for `/api/*`, auth screens (login, register, profile, suspension), role shells and the public landing page (navbar, hero Tracking ID search, static sections, branches list, footer), all built from **shadcn/ui** primitives in `client/src/components/ui/`. Fee calculator, public tracking result, booking and the portal dashboards are **not** implemented yet. |
-| `docs/` | This planning set. |
+| `api/` | Complete Express + TypeScript + Mongoose backend: Better Auth (email/password + gated Google sign-in), RBAC with per-request status/branch checks, customer booking with idempotency, the parcel state machine with append-only tracking history, pricing engine + fee quotes, SSLCommerz prepaid payments with server-side validation and deduped IPN, COD collection, operator branch portal, admin management (branches/operators/users/payments) and Stage 15 reporting/CSV exports. Verified by **208 tests in 27 suites** (`npm test`), plus `npm run lint` and `npm run type-check` — all green. |
+| `client/` | Next.js App Router app: public landing page, fee calculator, auth screens, role-based dashboards (customer/operator/admin), booking flow, parcel browsing/detail, admin management browsers, report pages, profile and suspension screens — built from **shadcn/ui** primitives. Verified by **89 tests**, ESLint, `tsc` and a production `next build` — all green. |
+| `docs/` | This planning set plus the Stage 16 audit documents: [qa-report.md](./qa-report.md), [security-audit.md](./security-audit.md), [production-readiness.md](./production-readiness.md), [requirements-implementation-status.md](./requirements-implementation-status.md). |
 
-- The API exposes `GET /health` (liveness), `GET /health/ready` (readiness), `GET /api/v1/health` (API/database/environment status) and the public branch endpoints `GET /api/v1/public/branches` and `GET /api/v1/public/branches/:branchCode`.
-- The public branch list is not yet paginated or filterable, and cannot filter by active status because the `status` field is a Phase 1 addition. The endpoint catalogue in [api-design.md](./api-design.md) describes the target contract.
-- Branch creation is intentionally not routed until admin authentication and RBAC exist (Phase 1). The existing create service/controller are kept for that phase.
-- The API has ESLint (`npm run lint`) and a `node:test` suite (`npm test`, run through `tsx`) covering environment validation, the error envelope, validation middleware and the health endpoints. The web app has its own ESLint. The API was moved from TypeScript 7 to TypeScript 6 so `typescript-eslint` supports it.
+**Not implemented / blocked (summary):**
+
+- Public tracking endpoint and result page (`/track` still says "launching soon") — TRK-01.
+- Customer cancellation and admin cancel/refund routes — LIFE-12/LIFE-13, blocked on Q-11.
+- Password reset / email delivery — AUTH-04/07, blocked on the email provider (Q-20).
+- Live fee quotes and bookings return `503` until the pricing rule is seeded (Q-01/Q-02/Q-04 approval).
+- The `status` backfill migration (`migrate-branch-fields.ts` and the branch `status` backfill) has never been executed — approval required; until then the public branch list deliberately serves all branches (see [open-questions.md §12.2](./open-questions.md)).
+- No CI pipeline, hosting, backups or monitoring yet — see [production-readiness.md](./production-readiness.md).
+
+**Notes:**
+
+- The API exposes `GET /health`, `GET /health/ready`, `GET /api/v1/health` and the public branch endpoints `GET /api/v1/public/branches` / `GET /api/v1/public/branches/:branchCode`. The public list is unfiltered and unpaginated by documented decision (above).
+- Branch creation *is* routed now (admin-only) — the earlier "intentionally not routed" note applied to the pre-RBAC scaffold era.
 - `api/.env` holds local credentials and is git-ignored; use `api/.env.example` as the template. Never commit secrets.
-- The frontend folder is `client/` (not `web/`).
-- The project is now a single git repository at the root (`main`). The previous `client/.git` history was consolidated externally during the audit; keep one repository at the root and do not re-initialise a separate client repo.
+- The frontend folder is `client/` (not `web/`); the project is a single git repository at the root (`main`) — do not re-initialise a separate client repo.
 
 ## Approval gate
 

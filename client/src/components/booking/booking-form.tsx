@@ -51,6 +51,7 @@ import {
   type PaymentMethod,
 } from "@/lib/booking";
 import { branchDisplayName, type PublicBranch } from "@/lib/user-display";
+import { formatDhakaDate } from "@/lib/parcel-display";
 import { cn } from "cn";
 
 interface BookingFormProps {
@@ -737,10 +738,7 @@ export function BookingForm({ user }: BookingFormProps) {
             {result.estimatedDeliveryDate ? (
               <p className="text-sm text-muted-foreground">
                 Estimated delivery:{" "}
-                {new Date(result.estimatedDeliveryDate).toLocaleDateString(
-                  "en-GB",
-                  { day: "numeric", month: "short", year: "numeric" },
-                )}
+                {formatDhakaDate(result.estimatedDeliveryDate) ?? "—"}
               </p>
             ) : null}
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">

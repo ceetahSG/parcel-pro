@@ -41,6 +41,7 @@ import {
   type AdminUserListItem,
 } from "@/lib/admin-display";
 import {
+  formatDhakaDate,
   parcelStatusLabel,
   parcelStatusTone,
   paymentStatusLabel,
@@ -378,7 +379,7 @@ async function AdminDashboardContent({ query }: { query: DashboardQuery }) {
                       {account.accountStatus}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
-                      {new Date(account.createdAt).toLocaleDateString("en-GB")}
+                      {formatDhakaDate(account.createdAt) ?? "—"}
                     </span>
                   </div>
                 </li>
