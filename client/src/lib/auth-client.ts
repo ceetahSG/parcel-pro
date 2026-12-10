@@ -8,11 +8,20 @@ const resolveAuthBaseUrl = (): string => {
   if (configured) {
     return stripTrailingSlash(configured);
   }
-  if (typeof window !== "undefined") {
-    return window.location.origin;
+  if (process.env.NODE_ENV !== "production") {
+    // Development runs single-origin: the Next.js dev server proxies
+    // /api/auth/* to the Express API, so the page origin is correct.
+    if (typeof window !== "undefined") {
+      return window.location.origin;
+    }
+    return stripTrailingSlash(
+      process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
+    );
   }
-  return stripTrailingSlash(
-    process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
+  // Production (split-origin deployment): Better Auth lives on the API
+  // origin — never fall back to localhost or the web app's own origin.
+  throw new Error(
+    "NEXT_PUBLIC_API_BASE_URL must be set in production (split-origin deployment). See client/.env.example.",
   );
 };
 

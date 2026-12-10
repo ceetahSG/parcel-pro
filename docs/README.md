@@ -26,7 +26,7 @@ The original brief is preserved at [`reference/ParcelPro-Client-Project-Brief.pd
 ## Key proposals at a glance
 
 - **Backend-first delivery.** Express + TypeScript + MongoDB is built and tested as a complete API before the Next.js application is wired to it.
-- **One origin in production.** The Next.js app and Express API are served behind one domain (`/` → Next.js, `/api` → Express). This avoids cross-site cookie problems and makes Better Auth sessions reliable.
+- **One origin in production.** The Next.js app and Express API are served behind one domain (`/` → Next.js, `/api` → Express). This avoids cross-site cookie problems and makes Better Auth sessions reliable. **Update (Stages 17A/17B):** for Vercel hosting the approved topology is two projects on one parent domain (`www` + `api`), with the session cookie shared across subdomains via `AUTH_COOKIE_DOMAIN` — see [vercel-deployment-audit.md](./vercel-deployment-audit.md) and [vercel-deployment-setup.md](./vercel-deployment-setup.md). Local development remains single-origin through the Next.js dev proxy.
 - **Better Auth runs inside the Express API.** The API remains the single authority for authentication, role checks and branch scoping. The Next.js app is a client of that API.
 - **Five proposed domain collections are retained and extended**, plus framework-required auth collections and two supporting collections (`payment_events`, `pricing_rules`). An optional `audit_logs` collection is recommended.
 - **Money is stored as integer poisha**, weight as integer grams, and timestamps in UTC. Reporting uses Asia/Dhaka day boundaries.
@@ -49,7 +49,7 @@ Audited on **2026-12-10** (Stage 16 full-system QA). The approved architecture i
 |---|---|
 | `api/` | Complete Express + TypeScript + Mongoose backend: Better Auth (email/password + gated Google sign-in), RBAC with per-request status/branch checks, customer booking with idempotency, the parcel state machine with append-only tracking history, pricing engine + fee quotes, SSLCommerz prepaid payments with server-side validation and deduped IPN, COD collection, operator branch portal, admin management (branches/operators/users/payments) and Stage 15 reporting/CSV exports. Verified by **208 tests in 27 suites** (`npm test`), plus `npm run lint` and `npm run type-check` — all green. |
 | `client/` | Next.js App Router app: public landing page, fee calculator, auth screens, role-based dashboards (customer/operator/admin), booking flow, parcel browsing/detail, admin management browsers, report pages, profile and suspension screens — built from **shadcn/ui** primitives. Verified by **89 tests**, ESLint, `tsc` and a production `next build` — all green. |
-| `docs/` | This planning set plus the Stage 16 audit documents: [qa-report.md](./qa-report.md), [security-audit.md](./security-audit.md), [production-readiness.md](./production-readiness.md), [requirements-implementation-status.md](./requirements-implementation-status.md). |
+| `docs/` | This planning set plus the Stage 16 audit documents: [qa-report.md](./qa-report.md), [security-audit.md](./security-audit.md), [production-readiness.md](./production-readiness.md), [requirements-implementation-status.md](./requirements-implementation-status.md), and the Vercel deployment set: [vercel-deployment-audit.md](./vercel-deployment-audit.md) (Stage 17A compatibility audit), [vercel-deployment-setup.md](./vercel-deployment-setup.md) (Stage 17B two-project setup, environment tables and exact project settings). |
 
 **Not implemented / blocked (summary):**
 

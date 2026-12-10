@@ -23,6 +23,13 @@ export interface EnvConfig {
   SSLCOMMERZ_STORE_ID: string | null;
   SSLCOMMERZ_STORE_PASSWORD: string | null;
   API_PUBLIC_URL: string | null;
+  /**
+   * Bare parent domain (e.g. `example.com`) shared by the web and API
+   * subdomains so Better Auth can issue the session cookie with a
+   * `Domain=` attribute (cross-subdomain sharing). Required in production
+   * when BETTER_AUTH_URL and FRONTEND_URL are different origins.
+   */
+  AUTH_COOKIE_DOMAIN: string | null;
 }
 
 const rawSchema = z.object({
@@ -41,6 +48,7 @@ const rawSchema = z.object({
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
   API_PUBLIC_URL: z.string().optional(),
+  AUTH_COOKIE_DOMAIN: z.string().optional(),
 });
 
 type RawEnv = z.infer<typeof rawSchema>;
@@ -92,6 +100,7 @@ export const parseEnv = (source: NodeJS.ProcessEnv): EnvConfig => {
   const sslCommerzStoreId = asValue(data.SSLCOMMERZ_STORE_ID);
   const sslCommerzStorePassword = asValue(data.SSLCOMMERZ_STORE_PASSWORD);
   const apiPublicUrl = asValue(data.API_PUBLIC_URL);
+  const authCookieDomain = asValue(data.AUTH_COOKIE_DOMAIN);
 
   if (data.NODE_ENV === 'production') {
     for (const { key, label } of PRODUCTION_REQUIRED) {
@@ -137,6 +146,36 @@ export const parseEnv = (source: NodeJS.ProcessEnv): EnvConfig => {
 
   if (data.SSLCOMMERZ_MODE === 'production' && !sslCommerzStoreId) {
     issues.push('SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD are required in production mode');
+  }
+
+  if (
+    authCookieDomain &&
+    (/^https?:\/\//i.test(authCookieDomain) ||
+      authCookieDomain.includes('/') ||
+      /\s/.test(authCookieDomain))
+  ) {
+    issues.push(
+      'AUTH_COOKIE_DOMAIN: must be a bare domain like example.com (no scheme, path or spaces)',
+    );
+  }
+
+  // Split-origin deployment (two Vercel projects, docs/vercel-deployment-audit.md
+  // C3): the session cookie must carry Domain=<parent domain> so both the web
+  // and API subdomains receive it. Without it, server-side session checks on
+  // the web origin never see the cookie and every guarded page would treat a
+  // signed-in user as anonymous — fail closed instead.
+  if (
+    data.NODE_ENV === 'production' &&
+    authUrl &&
+    frontendUrl &&
+    isUrl(authUrl) &&
+    isUrl(frontendUrl) &&
+    new URL(authUrl).origin !== new URL(frontendUrl).origin &&
+    !authCookieDomain
+  ) {
+    issues.push(
+      'AUTH_COOKIE_DOMAIN: required when BETTER_AUTH_URL and FRONTEND_URL are different origins (split-origin deployment)',
+    );
   }
 
   const extraOrigins = (data.TRUSTED_ORIGINS ?? '')
@@ -185,5 +224,6 @@ export const parseEnv = (source: NodeJS.ProcessEnv): EnvConfig => {
     SSLCOMMERZ_STORE_ID: sslCommerzStoreId ?? null,
     SSLCOMMERZ_STORE_PASSWORD: sslCommerzStorePassword ?? null,
     API_PUBLIC_URL: apiPublicUrl ? stripTrailingSlash(apiPublicUrl) : null,
+    AUTH_COOKIE_DOMAIN: authCookieDomain ?? null,
   };
 };

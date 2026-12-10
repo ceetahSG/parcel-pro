@@ -13,9 +13,14 @@ const nextConfig: NextConfig = {
     },
   },
   async rewrites() {
-    // In production the reverse proxy serves /api/* from the Express API.
-    // In development, proxy through Next.js so the browser sees one origin
-    // and Better Auth cookies stay first-party.
+    // Topology (Stage 17B, docs/vercel-deployment-setup.md): the Express API
+    // runs as its own Vercel project on its own origin (www + api subdomains
+    // of one parent domain). Browser and server-side fetches therefore call
+    // the API origin directly via NEXT_PUBLIC_API_BASE_URL — production needs
+    // no proxy here, so the production rewrite list is intentionally empty.
+    //
+    // Development keeps the single-origin proxy so the browser sees one
+    // origin and Better Auth cookies stay first-party while iterating.
     if (process.env.NODE_ENV === "production") {
       return [];
     }

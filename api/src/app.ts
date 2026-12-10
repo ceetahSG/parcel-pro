@@ -9,6 +9,7 @@ import { globalErrorHandler } from './middlewares/globalErrorHandler.js';
 import { notFoundHandler } from './middlewares/notFoundHandler.js';
 import { originCheck } from './middlewares/originCheck.js';
 import { apiRateLimiter, authRateLimiter } from './middlewares/rateLimit.js';
+import { instanceReady } from './middlewares/instanceReady.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { requestId } from './middlewares/requestId.js';
 import { authRouteHandler } from './modules/auth/auth.handler.js';
@@ -20,10 +21,20 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // Order matters (docs/security-plan.md §17.2):
-// requestId → helmet → cors → requestLogger → originCheck →
-// Better Auth (/api/auth/*splat before body parsers) → body parsers →
-// rate-limited /api/v1 routers → notFound → globalErrorHandler.
+// requestId → instanceReady (Vercel only) → helmet → cors → requestLogger →
+// originCheck → Better Auth (/api/auth/*splat before body parsers) →
+// body parsers → rate-limited /api/v1 routers → notFound → globalErrorHandler.
 app.use(requestId);
+
+// On Vercel each function instance must connect MongoDB and initialize
+// Better Auth before traffic arrives (docs/vercel-deployment-audit.md
+// C1/C2). Locally, src/server.ts awaits the same startup before
+// app.listen, and the test suite runs without a database — so the gate is
+// installed only when the VERCEL environment variable is present.
+if (process.env.VERCEL) {
+  app.use(instanceReady);
+}
+
 app.use(helmet.default());
 app.use(
   cors({

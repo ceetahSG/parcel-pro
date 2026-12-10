@@ -231,6 +231,18 @@ export const createAuthInstance = (
     advanced: {
       cookiePrefix: AUTH_COOKIE_PREFIX,
       useSecureCookies: isProduction,
+      // Split-origin deployment: share the session cookie between the web
+      // and API subdomains via Domain=<parent> (AUTH_COOKIE_DOMAIN), so
+      // server components on the web origin receive the same __Secure-
+      // prefixed, SameSite=Lax cookie the API issues (Stage 17B / C3).
+      ...(env.AUTH_COOKIE_DOMAIN
+        ? {
+            crossSubDomainCookies: {
+              enabled: true,
+              domain: env.AUTH_COOKIE_DOMAIN,
+            },
+          }
+        : {}),
       defaultCookieAttributes: {
         httpOnly: true,
         sameSite: 'lax',
