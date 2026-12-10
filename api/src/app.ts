@@ -1,6 +1,6 @@
 import express, { type Application, type Request, type Response } from 'express';
 import cors from 'cors';
-import * as helmet from 'helmet';
+import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { ERROR_CODES } from './constants/index.js';
 import env from './config/env.js';
@@ -35,7 +35,7 @@ if (process.env.VERCEL) {
   app.use(instanceReady);
 }
 
-app.use(helmet.default());
+app.use(helmet());
 app.use(
   cors({
     origin: env.CORS_ORIGINS,
