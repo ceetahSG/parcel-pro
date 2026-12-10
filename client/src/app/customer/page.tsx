@@ -1,9 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { CircleCheck, Clock, Package, Search, Truck } from "lucide-react";
-import { EndpointPlaceholder } from "@/components/dashboard/endpoint-placeholder";
+import { Package, Search, Truck } from "lucide-react";
+import { CustomerDashboardPanels } from "@/components/dashboard/customer-dashboard-panels";
 import { QuickActions } from "@/components/dashboard/quick-actions";
-import { SummaryCard } from "@/components/dashboard/summary-card";
 import { Badge } from "@/components/ui/badge";
 import { requireServerAuth } from "@/lib/auth-server";
 import { roleLabel } from "@/lib/auth-types";
@@ -13,8 +12,6 @@ export const metadata: Metadata = {
   title: "Customer Dashboard",
 };
 
-const PARCEL_ENDPOINT_HINT = "Not counted here — see My Parcels.";
-
 async function CustomerDashboardContent() {
   const { user } = await requireServerAuth(["CUSTOMER"]);
 
@@ -23,7 +20,7 @@ async function CustomerDashboardContent() {
       <section className="rounded-xl bg-card p-5 ring-1 ring-foreground/10 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold tracking-tight">
+            <h2 className="text-base font-semibold tracking-tight">
               Welcome back, {firstName(user.name)}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -34,34 +31,8 @@ async function CustomerDashboardContent() {
         </div>
       </section>
 
-      <section aria-label="Parcel summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard
-          label="Total Parcels"
-          icon={Package}
-          value={null}
-          hint={PARCEL_ENDPOINT_HINT}
-        />
-        <SummaryCard label="Pending" icon={Clock} value={null} hint={PARCEL_ENDPOINT_HINT} />
-        <SummaryCard
-          label="In Transit"
-          icon={Truck}
-          value={null}
-          hint={PARCEL_ENDPOINT_HINT}
-        />
-        <SummaryCard
-          label="Delivered"
-          icon={CircleCheck}
-          value={null}
-          hint={PARCEL_ENDPOINT_HINT}
-        />
-      </section>
-
-      <EndpointPlaceholder
-        title="Recent parcels"
-        description="Open My Parcels to browse every booking with its current status."
-        endpoint="GET /api/v1/parcels"
-        note="The owner-scoped list is live at /customer/parcels (filters + pagination). Per-status counts aren't computed on this dashboard yet, so the summary cards stay blank rather than showing fabricated numbers."
-      />
+      {/* Live summary cards + recent parcels (docs/api-design.md §5.19). */}
+      <CustomerDashboardPanels />
 
       <QuickActions
         actions={[

@@ -154,6 +154,7 @@ Rules:
 | PATCH | `/api/v1/me` | Customer | Update name/phone/image URL (not role/status/email) |
 | POST | `/api/v1/me/avatar` | Customer | Upload/update profile picture (multipart or presigned flow) |
 | GET | `/api/v1/parcels` | Customer | Own parcels; filter by status/date/search; paginated |
+| GET | `/api/v1/parcels/dashboard` | Customer | Summary counts + recent bookings (Stage 18) |
 | POST | `/api/v1/parcels` | Customer | Book a parcel; requires `Idempotency-Key` |
 | GET | `/api/v1/parcels/:id` | Customer (owner) | Own parcel detail |
 | GET | `/api/v1/parcels/:id/tracking` | Customer (owner) | Own parcel timeline |
@@ -864,6 +865,57 @@ Branch metrics are derived from actual parcel + tracking-history records only (n
 - Strict body: `name` 2–100, valid email (lowercased), password 8–128, optional BD phone/employee ID; unknown fields rejected.
 - Provisions through the same server-side path as operator provisioning: role is forced to `ADMIN`, `branchId` is always `null`, `emailVerified` is server-set. Response is the safe admin DTO — never a password hash, token, or the submitted password.
 - Exists for operational convenience (second admin, break-glass account); there is no self-service staff signup anywhere (AUTH-06/RBAC-13), and no role-change endpoint.
+
+### 5.19 Customer dashboard summary
+
+`GET /api/v1/parcels/dashboard` — implemented in Stage 18.
+
+- Customer only (`requireAuthenticated` + `requireRole(CUSTOMER)`); no query parameters. Owner-scoped by construction: both reads are keyed on the session user id, so another customer's parcels are never counted or listed.
+- One aggregation (`$match` on `customerId` → `$group` by `status`, served by the `{ customerId: 1, createdAt: -1 }` index) plus one bounded `find` (newest 5) — no full scans and no parcel documents fetched just to count them.
+
+```json
+{
+  "summary": { "total": 8, "pending": 3, "inTransit": 3, "delivered": 1 },
+  "recent": [ "ParcelSummaryRow (§5.3), newest first, max 5" ]
+}
+```
+
+Status grouping — one bucket per documented status, decided server-side (`Record<ParcelStatus, …>` so a new workflow status forces an explicit decision):
+
+| Card | Statuses |
+|---|---|
+| `total` | every status, including `CANCELLED` and `DELIVERY_FAILED` |
+| `pending` | `BOOKED`, `RECEIVED_AT_ORIGIN`, `DELIVERY_FAILED` (awaiting its retry — T7) |
+| `inTransit` | `IN_TRANSIT`, `RECEIVED_AT_DESTINATION`, `OUT_FOR_DELIVERY` |
+| `delivered` | `DELIVERED` |
+
+`CANCELLED` contributes to `total` only, so a cancelled or failed booking can never inflate a card it no longer belongs to. `recent` rows are the documented `ParcelSummaryRow` of §5.3.
+
+### 5.20 Public tracking projection
+
+`GET /api/v1/public/track/:trackingId` — implemented in Stage 18 (catalogue §3.2).
+
+- **No authentication** — the high-entropy Tracking ID is the bearer secret (security-plan §6). Input is trimmed and uppercased to the stored convention (6–64 chars, uppercase alphanumeric groups separated by hyphens; exact format is Q-25, open): malformed → `400 VALIDATION_ERROR`, unknown → `404 NOT_FOUND`.
+- **Dedicated allow-list DTO — never the raw parcel document** (security-plan §6.1): sender/receiver names, phones, street addresses, customer/actor ids, payment fields, internal `note`/`locationText`, `failureReason` and request ids are excluded, and the Mongo query selects only the projected columns.
+- `Cache-Control: no-store` (§6.3); rate-limited per IP by `publicTrackingLimiter` (30/min in production, 2000/min in tests) on top of the global `/api/v1` limiter.
+
+```json
+{
+  "trackingId": "PP-…",
+  "status": "OUT_FOR_DELIVERY",
+  "bookedAt": "2026-12-01T06:30:00.000Z",
+  "estimatedDeliveryDate": "2026-12-05T00:00:00.000Z",
+  "origin": { "area": "Dhanmondi", "district": "Dhaka" },
+  "destination": { "area": "Agrabad", "district": "Chattogram" },
+  "currentBranch": { "name": "Agrabad Hub", "area": "Agrabad", "district": "Chattogram" },
+  "history": [
+    { "sequence": 1, "eventType": "BOOKED", "status": "BOOKED",
+      "occurredAt": "2026-12-01T06:30:00.000Z", "branch": null }
+  ]
+}
+```
+
+- `origin`, `destination` and `currentBranch` are `null` when unknown; `estimatedDeliveryDate` is present only when the booking has one; `history` is chronological (oldest first, `occurredAt` then `_id`), may be empty, and each event carries only `eventType`/`status`/timestamp/branch public info.
 
 ---
 

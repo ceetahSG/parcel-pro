@@ -31,6 +31,15 @@ router.get(
   parcelController.listParcels,
 );
 
+// Dashboard summary + recent bookings (docs/api-design.md §3.3/§5.19).
+// Registered before /:id so "dashboard" can never be read as an ObjectId.
+router.get(
+  '/dashboard',
+  ...requireAuthenticated,
+  requireRole(USER_ROLES.CUSTOMER),
+  parcelController.getDashboard,
+);
+
 router.get(
   '/:id',
   ...requireAuthenticated,

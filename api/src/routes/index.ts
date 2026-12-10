@@ -15,6 +15,7 @@ import {
 } from '../modules/payment/payment.route.js';
 import { ParcelRoutes } from '../modules/parcel/parcel.route.js';
 import { FeeQuoteRoutes } from '../modules/pricing/pricing.route.js';
+import { PublicTrackingRoutes } from '../modules/tracking/publicTracking.route.js';
 import { AdminUserRoutes, MeRoutes } from '../modules/user/user.route.js';
 import { AdminRoutes } from '../modules/admin/admin.route.js';
 import { ReportsRoutes } from '../modules/reports/reports.route.js';
@@ -43,6 +44,7 @@ router.use('/admin', AdminUserRoutes);
 router.use('/admin', AdminRoutes);
 router.use('/public/branches', BranchRoutes);
 router.use('/public/fee-quotes', FeeQuoteRoutes);
+router.use('/public/track', PublicTrackingRoutes);
 router.use('/parcels', ParcelRoutes);
 router.use('/', ParcelPaymentRoutes);
 router.use('/operator', OperatorPaymentRoutes);

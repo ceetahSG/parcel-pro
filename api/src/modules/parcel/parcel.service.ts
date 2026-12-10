@@ -93,6 +93,15 @@ export interface BookingRepo {
     filters: { status?: ParcelStatus; page: number; limit: number },
   ): Promise<{ items: ParcelRecord[]; total: number }>;
   /**
+   * Dashboard summary: the customer's parcels grouped by status — one
+   * aggregation scoped to `customerId`, never a full collection scan.
+   */
+  countParcelsByStatus(
+    customerId: string,
+  ): Promise<Array<{ status: ParcelStatus; count: number }>>;
+  /** Dashboard: the customer's most recent bookings, newest first. */
+  listRecentParcels(customerId: string, limit: number): Promise<ParcelRecord[]>;
+  /**
    * History rows for one parcel, oldest first. The caller must have
    * established ownership with `getOwnParcel` first — the history table has
    * no customerId of its own.
@@ -300,6 +309,24 @@ const defaultBookingRepo: BookingRepo = {
     // Mongoose's hydrated-doc union includes projection variants without a
     // typed `_id`; every result document has one at runtime.
     return { items: items as unknown as ParcelRecord[], total };
+  },
+  countParcelsByStatus: async (customerId) => {
+    // One grouped pass over this customer's own documents — the
+    // { customerId: 1, createdAt: -1 } index bounds the match, so other
+    // tenants' parcels are never touched.
+    if (!Types.ObjectId.isValid(customerId)) {
+      return [];
+    }
+    const rows = await Parcel.aggregate<{ _id: ParcelStatus; count: number }>([
+      { $match: { customerId: new Types.ObjectId(customerId) } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]).exec();
+    return rows.map((row) => ({ status: row._id, count: row.count }));
+  },
+  listRecentParcels: async (customerId, limit) => {
+    const items = await Parcel.find({ customerId }).sort({ createdAt: -1 }).limit(limit).exec();
+    // Same hydrated-doc cast as listOwnParcels above.
+    return items as unknown as ParcelRecord[];
   },
   listTimelineEvents: async (parcelId) => {
     // `occurredAt` is the business time of the event; `_id` is the stable
@@ -843,9 +870,103 @@ export const getOwnTimeline = async (
   };
 };
 
+// ---------------------------------------------------------------------------
+// Customer dashboard (docs/api-design.md §5.19)
+// -------------------------------------------------------------------------
+
+/** Recent bookings shown on the dashboard — a deliberately small page. */
+export const DASHBOARD_RECENT_LIMIT = 5;
+
+/**
+ * Summary-card buckets, one entry per documented parcel status. The map is
+ * `Record<ParcelStatus, …>` on purpose: adding a status to the workflow
+ * forces an explicit grouping decision here at compile time.
+ *
+ * - `pending` — awaiting their next step: booked, received at origin, and
+ *   failed deliveries awaiting a retry (business-workflows T7: `retry`).
+ * - `inTransit` — on the way to the receiver: moving between branches,
+ *   arrived at destination, or out for delivery.
+ * - `delivered` — terminal success.
+ * - `excluded` (`CANCELLED`) — counted in `total` only, so a cancelled or
+ *   failed parcel can never inflate a card it no longer belongs to.
+ */
+const DASHBOARD_BUCKET: Record<ParcelStatus, 'pending' | 'inTransit' | 'delivered' | 'excluded'> = {
+  BOOKED: 'pending',
+  RECEIVED_AT_ORIGIN: 'pending',
+  DELIVERY_FAILED: 'pending',
+  IN_TRANSIT: 'inTransit',
+  RECEIVED_AT_DESTINATION: 'inTransit',
+  OUT_FOR_DELIVERY: 'inTransit',
+  DELIVERED: 'delivered',
+  CANCELLED: 'excluded',
+};
+
+export interface CustomerDashboardSummary {
+  /** Every parcel the customer booked, regardless of status. */
+  total: number;
+  pending: number;
+  inTransit: number;
+  delivered: number;
+}
+
+export interface CustomerDashboardResponse {
+  summary: CustomerDashboardSummary;
+  /** Newest first, capped at `DASHBOARD_RECENT_LIMIT`. */
+  recent: ParcelSummaryRow[];
+}
+
+/**
+ * Folds grouped status counts into the four card values. Rows for statuses
+ * outside the bucket map (should not happen — the schema enum-guards them)
+ * still increment `total` rather than silently vanishing.
+ */
+export const toDashboardSummary = (
+  rows: ReadonlyArray<{ status: ParcelStatus; count: number }>,
+): CustomerDashboardSummary => {
+  const summary: CustomerDashboardSummary = { total: 0, pending: 0, inTransit: 0, delivered: 0 };
+  for (const row of rows) {
+    if (!Number.isFinite(row.count) || row.count <= 0) continue;
+    summary.total += row.count;
+    switch (DASHBOARD_BUCKET[row.status]) {
+      case 'pending':
+        summary.pending += row.count;
+        break;
+      case 'inTransit':
+        summary.inTransit += row.count;
+        break;
+      case 'delivered':
+        summary.delivered += row.count;
+        break;
+      default:
+        break; // cancelled/unknown → total only
+    }
+  }
+  return summary;
+};
+
+/**
+ * Dashboard summary + recent bookings for the session customer. Both reads
+ * run in parallel against the owner-scoped index; nothing outside this
+ * customer's parcels is ever counted or returned.
+ */
+export const getCustomerDashboard = async (
+  userId: string,
+  repo: BookingRepo = testRepoOverride ?? defaultBookingRepo,
+): Promise<CustomerDashboardResponse> => {
+  const [counts, recent] = await Promise.all([
+    repo.countParcelsByStatus(userId),
+    repo.listRecentParcels(userId, DASHBOARD_RECENT_LIMIT),
+  ]);
+  return {
+    summary: toDashboardSummary(counts),
+    recent: recent.map(toParcelSummary),
+  };
+};
+
 export const parcelService = {
   createBooking,
   listOwnParcels,
   getOwnParcel,
   getOwnTimeline,
+  getCustomerDashboard,
 };

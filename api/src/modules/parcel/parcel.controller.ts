@@ -67,6 +67,21 @@ const listParcels = async (req: Request, res: Response, next: NextFunction): Pro
   }
 };
 
+/**
+ * GET /parcels/dashboard — summary counts + recent bookings for the
+ * session customer (docs/api-design.md §3.3/§5.19). Owner-scoped by
+ * construction: both reads are keyed on the session user id.
+ */
+const getDashboard = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const user = requireSessionUser(req);
+    const result = await parcelService.getCustomerDashboard(user.id);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getParcelById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const user = requireSessionUser(req);
@@ -94,6 +109,7 @@ const getTimeline = async (req: Request, res: Response, next: NextFunction): Pro
 export const parcelController = {
   createParcel,
   listParcels,
+  getDashboard,
   getParcelById,
   getTimeline,
 };

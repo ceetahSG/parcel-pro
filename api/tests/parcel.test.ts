@@ -221,6 +221,22 @@ describe('customer parcel booking (Stage 9)', async () => {
         const offset = (filters.page - 1) * filters.limit;
         return { items: sorted.slice(offset, offset + filters.limit), total: matched.length };
       },
+      countParcelsByStatus: async (customerId) => {
+        const counts = new Map<string, number>();
+        for (const parcel of store.parcels) {
+          if (String(parcel.customerId) !== customerId) continue;
+          counts.set(parcel.status, (counts.get(parcel.status) ?? 0) + 1);
+        }
+        return [...counts].map(([status, count]) => ({
+          status: status as ParcelStatus,
+          count,
+        }));
+      },
+      listRecentParcels: async (customerId, limit) =>
+        store.parcels
+          .filter((parcel) => String(parcel.customerId) === customerId)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .slice(0, limit),
       // Same contract as Mongo: oldest first, ties resolved by insertion
       // order (Array#sort is stable), projection limited to the DTO fields.
       listTimelineEvents: async (parcelId) =>
@@ -623,6 +639,102 @@ describe('customer parcel booking (Stage 9)', async () => {
     await expectError(listRes, 403, 'FORBIDDEN');
 
     assert.equal(fake.store.parcels.length, 0);
+  });
+
+  // -------------------------------------------------------------------------
+  // GET /api/v1/parcels/dashboard — summary + recent (Stage 18)
+  // -------------------------------------------------------------------------
+
+  const fetchDashboard = (cookie: string | null) =>
+    fetch(`${baseUrl}/api/v1/parcels/dashboard`, {
+      ...(cookie ? { headers: { cookie } } : {}),
+    });
+
+  interface DashboardEnvelope {
+    success: boolean;
+    data: {
+      summary: { total: number; pending: number; inTransit: number; delivered: number };
+      recent: Array<{ id: string; trackingId: string; status: string; createdAt: string }>;
+    };
+  }
+
+  const readDashboard = async (cookie: string | null): Promise<DashboardEnvelope> => {
+    const res = await fetchDashboard(cookie);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as DashboardEnvelope;
+    assert.equal(body.success, true);
+    return body;
+  };
+
+  it('returns an empty summary for a customer with no parcels', async () => {
+    const customer = await signUpCustomer('dash-empty@parcel.test');
+    const body = await readDashboard(customer.cookie);
+    assert.deepEqual(body.data.summary, { total: 0, pending: 0, inTransit: 0, delivered: 0 });
+    assert.deepEqual(body.data.recent, []);
+  });
+
+  it('groups statuses into the documented cards (cancelled/failed counted correctly)', async () => {
+    const customer = await signUpCustomer('dash-group@parcel.test');
+    const day = (n: number) => new Date(Date.UTC(2026, 11, n));
+    // Pending: booked, received at origin, and a failed delivery awaiting retry.
+    seedParcel(customer.id, { status: 'BOOKED', createdAt: day(1) });
+    seedParcel(customer.id, { status: 'RECEIVED_AT_ORIGIN', createdAt: day(2) });
+    seedParcel(customer.id, { status: 'DELIVERY_FAILED', createdAt: day(3) });
+    // In transit: moving, arrived at destination, out for delivery.
+    seedParcel(customer.id, { status: 'IN_TRANSIT', createdAt: day(4) });
+    seedParcel(customer.id, { status: 'RECEIVED_AT_DESTINATION', createdAt: day(5) });
+    seedParcel(customer.id, { status: 'OUT_FOR_DELIVERY', createdAt: day(6) });
+    // Terminal: delivered counts itself; cancelled only counts in total.
+    seedParcel(customer.id, { status: 'DELIVERED', createdAt: day(7) });
+    seedParcel(customer.id, { status: 'CANCELLED', createdAt: day(8) });
+
+    const body = await readDashboard(customer.cookie);
+    assert.deepEqual(body.data.summary, { total: 8, pending: 3, inTransit: 3, delivered: 1 });
+    // 5 of 8 fit the recent page; the newest booking heads the list.
+    assert.equal(body.data.recent.length, 5);
+    assert.equal(body.data.recent[0].createdAt, day(8).toISOString());
+    assert.equal(body.data.recent[4].createdAt, day(4).toISOString());
+  });
+
+  it('caps recent at five bookings, newest first, without touching totals', async () => {
+    const customer = await signUpCustomer('dash-recent@parcel.test');
+    for (let day = 1; day <= 7; day += 1) {
+      seedParcel(customer.id, {
+        status: 'BOOKED',
+        createdAt: new Date(Date.UTC(2026, 11, day)),
+      });
+    }
+
+    const body = await readDashboard(customer.cookie);
+    assert.equal(body.data.summary.total, 7);
+    assert.equal(body.data.recent.length, 5);
+    const dates = body.data.recent.map((row) => row.createdAt);
+    assert.deepEqual(dates, [...dates].sort().reverse());
+    assert.equal(dates[0], new Date(Date.UTC(2026, 11, 7)).toISOString());
+    assert.equal(dates[4], new Date(Date.UTC(2026, 11, 3)).toISOString());
+  });
+
+  it("never counts or lists another customer's parcels", async () => {
+    const mine = await signUpCustomer('dash-mine@parcel.test');
+    const theirs = await signUpCustomer('dash-theirs@parcel.test');
+    seedParcel(theirs.id, { status: 'DELIVERED', createdAt: new Date(Date.UTC(2026, 11, 5)) });
+    seedParcel(theirs.id, { status: 'IN_TRANSIT', createdAt: new Date(Date.UTC(2026, 11, 6)) });
+    seedParcel(mine.id, { status: 'BOOKED', createdAt: new Date(Date.UTC(2026, 11, 7)) });
+
+    const body = await readDashboard(mine.cookie);
+    assert.deepEqual(body.data.summary, { total: 1, pending: 1, inTransit: 0, delivered: 0 });
+    assert.equal(body.data.recent.length, 1);
+    assert.equal(body.data.recent[0].status, 'BOOKED');
+  });
+
+  it('requires a customer session for the dashboard', async () => {
+    await expectError(await fetchDashboard(null), 401, 'UNAUTHENTICATED');
+
+    const operatorCookie = await provisionAndSignIn('dash-op@parcel.test', USER_ROLES.OPERATOR, {
+      branchId: fake.origin.id,
+      employeeId: 'OPR-DASH-1',
+    });
+    await expectError(await fetchDashboard(operatorCookie), 403, 'FORBIDDEN');
   });
 
   it('blocks suspended customers immediately', async () => {
