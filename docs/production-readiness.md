@@ -29,8 +29,7 @@ Validated at startup by `api/src/config/env.ts` (zod). The API **refuses to star
 
 | Variable | Notes |
 |---|---|
-| `NEXT_PUBLIC_APP_URL` | public site URL |
-| `NEXT_PUBLIC_API_BASE_URL` | leave **empty** in the single-origin production layout (no secrets — only `NEXT_PUBLIC_*` reaches the browser bundle) |
+| `API_BASE_URL` | backend deployment URL — server-side fetches and the production `/api/*` rewrite target (Stage 17C); required for production builds; no secrets, the browser never receives it |
 | `API_PROXY_TARGET` | development only (Next dev proxy) |
 
 **Secrets hygiene (verified):** no `.env`/key file exists in any of the 29 commits; both `.env` files are git-ignored; only `.env.example` templates are tracked.

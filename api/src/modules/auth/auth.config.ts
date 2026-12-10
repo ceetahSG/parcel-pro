@@ -231,24 +231,18 @@ export const createAuthInstance = (
     advanced: {
       cookiePrefix: AUTH_COOKIE_PREFIX,
       useSecureCookies: isProduction,
-      // Split-origin deployment: share the session cookie between the web
-      // and API subdomains via Domain=<parent> (AUTH_COOKIE_DOMAIN), so
-      // server components on the web origin receive the same __Secure-
-      // prefixed, SameSite=Lax cookie the API issues (Stage 17B / C3).
-      ...(env.AUTH_COOKIE_DOMAIN
-        ? {
-            crossSubDomainCookies: {
-              enabled: true,
-              domain: env.AUTH_COOKIE_DOMAIN,
-            },
-          }
-        : {}),
+      // Same-origin architecture (Stage 17C): the browser only talks to the
+      // frontend origin and /api/auth/* is rewritten to this API, so the
+      // session cookie is a host-only cookie on the frontend origin —
+      // cross-subdomain cookie sharing is intentionally disabled.
       defaultCookieAttributes: {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
         secure: isProduction,
       },
+      // Trust X-Forwarded-* only from the platform edge, which overwrites
+      // these headers on ingress (Vercel). Never set from application code.
       trustedProxyHeaders: true,
       database: {
         // Better Auth's default id generator emits 32-char alphanumeric ids,

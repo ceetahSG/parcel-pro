@@ -12,8 +12,9 @@ interface CsvExportButtonProps {
 }
 
 const getApiBaseUrl = (): string => {
-  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-  return configured ? configured.replace(/\/+$/, "") : "";
+  // Same-origin architecture (Stage 17C): exports are fetched from this
+  // app's public origin; next.config.ts rewrites /api/* to the backend.
+  return "";
 };
 
 export function CsvExportButton({

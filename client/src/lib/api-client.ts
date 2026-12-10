@@ -43,8 +43,10 @@ export class ApiClientError extends Error {
 }
 
 const getApiBaseUrl = (): string => {
-  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-  return configured ? configured.replace(/\/+$/, "") : "";
+  // Same-origin architecture (Stage 17C): the browser always calls this
+  // app's public origin; next.config.ts rewrites /api/* to the backend.
+  // No deployment URL is ever baked into the client bundle.
+  return "";
 };
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {

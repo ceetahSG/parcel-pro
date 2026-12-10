@@ -575,8 +575,8 @@ All configuration is environment-based and validated at startup. The API refuses
 
 | Variable | Purpose |
 |---|---|
-| `NEXT_PUBLIC_APP_URL` | Public site URL |
-| `NEXT_PUBLIC_API_BASE_URL` | Empty/same-origin in production; local API in dev if not proxying |
+| `API_BASE_URL` | Backend deployment URL — server-side fetches and the production `/api/*` rewrite target (Stage 17C same-origin proxy; not a `NEXT_PUBLIC_*` var, never reaches the browser bundle) |
+| `API_PROXY_TARGET` | Development only (Next dev proxy target) |
 | `NEXT_PUBLIC_MAP_*` | Map provider public key (if map is implemented) |
 | `NEXT_PUBLIC_*` | **Never** put secrets here |
 

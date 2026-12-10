@@ -24,26 +24,23 @@ export type ServerSessionState =
     };
 
 const getBackendOrigin = (): string => {
+  // Same-origin architecture (Stage 17C): server components call the
+  // backend directly (one hop fewer than the public /api proxy the browser
+  // uses). Local development keeps the existing proxy behaviour.
   if (process.env.NODE_ENV !== "production") {
     const devOrigin =
       process.env.API_PROXY_TARGET?.trim() ||
-      process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ||
-      process.env.NEXT_PUBLIC_APP_URL?.trim();
-    if (devOrigin) {
-      return devOrigin.replace(/\/+$/, "");
-    }
-    // Development fallback: the Next.js dev server proxies /api/* (next.config.ts).
-    return "http://localhost:8080";
+      process.env.API_BASE_URL?.trim() ||
+      "http://localhost:8080";
+    return devOrigin.replace(/\/+$/, "");
   }
 
-  // Production (split-origin deployment): the API origin must be explicit —
-  // never fall back to localhost or to the web app's own origin.
-  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  const configured = process.env.API_BASE_URL?.trim();
   if (configured) {
     return configured.replace(/\/+$/, "");
   }
   throw new Error(
-    "NEXT_PUBLIC_API_BASE_URL must be set in production (split-origin deployment). See client/.env.example.",
+    "API_BASE_URL must be set in production (backend deployment URL). See client/.env.example.",
   );
 };
 

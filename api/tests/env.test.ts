@@ -17,7 +17,6 @@ describe('parseEnv', () => {
     assert.equal(env.PORT, 8080);
     assert.equal(env.DATABASE_NAME, 'parcel-pro');
     assert.equal(env.BETTER_AUTH_SECRET, null);
-    assert.equal(env.AUTH_COOKIE_DOMAIN, null);
     // No origins configured and not development, so the allow-list is empty.
     assert.deepEqual(env.CORS_ORIGINS, []);
   });
@@ -140,7 +139,7 @@ describe('parseEnv', () => {
     assert.equal(env.GOOGLE_OAUTH_ENABLED, true);
   });
 
-  it('requires AUTH_COOKIE_DOMAIN for split-origin production', () => {
+  it('requires BETTER_AUTH_URL and FRONTEND_URL to share one origin in production', () => {
     assert.throws(
       () =>
         parseEnv({
@@ -150,43 +149,20 @@ describe('parseEnv', () => {
           BETTER_AUTH_URL: 'https://api.example.test',
           FRONTEND_URL: 'https://www.example.test',
         }),
-      /AUTH_COOKIE_DOMAIN/,
+      /BETTER_AUTH_URL and FRONTEND_URL must be the same origin/,
     );
   });
 
-  it('accepts split-origin production when AUTH_COOKIE_DOMAIN is set', () => {
+  it('accepts production when auth and frontend origins match', () => {
     const env = parseEnv({
       ...baseEnv,
       NODE_ENV: 'production',
       BETTER_AUTH_SECRET: 'x'.repeat(48),
-      BETTER_AUTH_URL: 'https://api.example.test',
-      FRONTEND_URL: 'https://www.example.test',
-      AUTH_COOKIE_DOMAIN: 'example.test',
+      BETTER_AUTH_URL: 'https://app.example.test',
+      FRONTEND_URL: 'https://app.example.test/',
     });
 
-    assert.equal(env.AUTH_COOKIE_DOMAIN, 'example.test');
-  });
-
-  it('does not require AUTH_COOKIE_DOMAIN when origins match', () => {
-    const env = parseEnv({
-      ...baseEnv,
-      NODE_ENV: 'production',
-      BETTER_AUTH_SECRET: 'x'.repeat(48),
-      BETTER_AUTH_URL: 'https://example.test',
-      FRONTEND_URL: 'https://example.test',
-    });
-
-    assert.equal(env.AUTH_COOKIE_DOMAIN, null);
-  });
-
-  it('rejects a malformed AUTH_COOKIE_DOMAIN', () => {
-    assert.throws(
-      () => parseEnv({ ...baseEnv, AUTH_COOKIE_DOMAIN: 'https://example.test' }),
-      /AUTH_COOKIE_DOMAIN/,
-    );
-    assert.throws(
-      () => parseEnv({ ...baseEnv, AUTH_COOKIE_DOMAIN: 'example.test/path' }),
-      /AUTH_COOKIE_DOMAIN/,
-    );
+    assert.equal(env.BETTER_AUTH_URL, 'https://app.example.test');
+    assert.equal(env.FRONTEND_URL, 'https://app.example.test');
   });
 });
