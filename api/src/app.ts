@@ -1,6 +1,6 @@
 import express, { type Application, type Request, type Response } from 'express';
 import cors from 'cors';
-import helmet from 'helmet';
+import * as helmet from 'helmet';
 import mongoose from 'mongoose';
 import { ERROR_CODES } from './constants/index.js';
 import env from './config/env.js';
@@ -24,7 +24,7 @@ app.set('trust proxy', 1);
 // Better Auth (/api/auth/*splat before body parsers) → body parsers →
 // rate-limited /api/v1 routers → notFound → globalErrorHandler.
 app.use(requestId);
-app.use(helmet());
+app.use(helmet.default());
 app.use(
   cors({
     origin: env.CORS_ORIGINS,
