@@ -7,8 +7,8 @@
  *
  * Usage: npx tsx scripts/inspect-branches.ts
  */
-import mongoose from 'mongoose';
-import env from '../src/config/env.js';
+import mongoose from "mongoose";
+import env from "../src/config/env.js";
 
 interface LegacyDoc {
   _id: mongoose.Types.ObjectId;
@@ -24,11 +24,13 @@ const run = async (): Promise<void> => {
   await mongoose.connect(env.DATABASE_URL, { dbName: env.DATABASE_NAME });
 
   try {
-    const collection = mongoose.connection.collection('branches');
-    const docs = (await collection.find({}).toArray()) as unknown as LegacyDoc[];
+    const collection = mongoose.connection.collection("branches");
+    const docs = (await collection
+      .find({})
+      .toArray()) as unknown as LegacyDoc[];
 
     console.log(`Total documents: ${docs.length}`);
-    console.log('');
+    console.log("");
 
     const fieldFrequency = new Map<string, number>();
     for (const doc of docs) {
@@ -37,40 +39,44 @@ const run = async (): Promise<void> => {
       }
     }
 
-    console.log('Field frequency across all documents:');
+    console.log("Field frequency across all documents:");
     for (const [key, count] of [...fieldFrequency.entries()].sort()) {
       console.log(`  ${key}: ${count}`);
     }
-    console.log('');
+    console.log("");
 
-    const legacyName = docs.filter((d) => 'Name' in d);
-    const legacyAddress = docs.filter((d) => 'address' in d);
-    const hasName = docs.filter((d) => 'name' in d);
-    const hasAddressLine = docs.filter((d) => 'addressLine' in d);
+    const legacyName = docs.filter((d) => "Name" in d);
+    const legacyAddress = docs.filter((d) => "address" in d);
+    const hasName = docs.filter((d) => "name" in d);
+    const hasAddressLine = docs.filter((d) => "addressLine" in d);
 
     console.log(`Documents with legacy 'Name':        ${legacyName.length}`);
     console.log(`Documents with legacy 'address':     ${legacyAddress.length}`);
     console.log(`Documents with current 'name':       ${hasName.length}`);
-    console.log(`Documents with current 'addressLine':${hasAddressLine.length}`);
-    console.log('');
+    console.log(
+      `Documents with current 'addressLine':${hasAddressLine.length}`,
+    );
+    console.log("");
 
-    console.log('Per-document detail:');
+    console.log("Per-document detail:");
     for (const doc of docs) {
       const flags: string[] = [];
-      if ('Name' in doc) flags.push('LEGACY Name');
-      if ('address' in doc) flags.push('LEGACY address');
-      if ('name' in doc) flags.push('current name');
-      if ('addressLine' in doc) flags.push('current addressLine');
+      if ("Name" in doc) flags.push("LEGACY Name");
+      if ("address" in doc) flags.push("LEGACY address");
+      if ("name" in doc) flags.push("current name");
+      if ("addressLine" in doc) flags.push("current addressLine");
       console.log(
-        `  _id=${String(doc._id)} branchCode=${String(doc.branchCode ?? '—')} [${flags.join(', ')}]`,
+        `  _id=${String(doc._id)} branchCode=${String(doc.branchCode ?? "—")} [${flags.join(", ")}]`,
       );
     }
-    console.log('');
+    console.log("");
 
     const indexes = await collection.indexes();
-    console.log('Existing indexes:');
+    console.log("Existing indexes:");
     for (const index of indexes) {
-      console.log(`  ${index.name}: ${JSON.stringify(index.key)}${index.unique ? ' (unique)' : ''}`);
+      console.log(
+        `  ${index.name}: ${JSON.stringify(index.key)}${index.unique ? " (unique)" : ""}`,
+      );
     }
   } finally {
     await mongoose.disconnect();
@@ -78,6 +84,9 @@ const run = async (): Promise<void> => {
 };
 
 void run().catch((error: unknown) => {
-  console.error('Inspection failed:', error instanceof Error ? error.message : error);
+  console.error(
+    "Inspection failed:",
+    error instanceof Error ? error.message : error,
+  );
   process.exit(1);
 });
